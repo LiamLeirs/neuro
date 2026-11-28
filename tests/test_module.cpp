@@ -1,4 +1,6 @@
+#include "neuro/nn/Linear.hpp"
 #include "neuro/nn/Module.hpp"
+#include "neuro/nn/Sequential.hpp"
 
 #include <gtest/gtest.h>
 #include <memory>
@@ -46,6 +48,39 @@ public:
 
 private:
     bool& destroyed_;
+};
+
+class ParameterModule : public Module {
+public:
+    using Module::registerModule;
+
+    explicit ParameterModule(float value) : weight_({value}, true) {}
+
+    Tensor forward(const Tensor& input) const override {
+        return input * weight_;
+    }
+
+protected:
+    std::vector<Tensor> localParameters() const override {
+        return {weight_};
+    }
+
+private:
+    Tensor weight_;
+};
+
+class ResidualModule : public Module {
+public:
+    ResidualModule() {
+        scale_ = registerModule<ParameterModule>("scale", 2.0f);
+    }
+
+    Tensor forward(const Tensor& input) const override {
+        return (*scale_)(input) + input;
+    }
+
+private:
+    ParameterModule* scale_;
 };
 
 } // namespace
@@ -224,4 +259,114 @@ TEST(ModuleTest, SupportsMovingButNotCopying) {
     static_assert(!std::is_copy_assignable_v<TestModule>);
     static_assert(std::is_nothrow_move_constructible_v<TestModule>);
     static_assert(std::is_nothrow_move_assignable_v<TestModule>);
+}
+
+TEST(ModuleTest, CollectsNestedParameters) {
+    TestModule root;
+
+    auto* block = root.registerModule<TestModule>("block");
+    block->registerModule<ParameterModule>("layer", 2.0f);
+
+    auto params = root.parameters();
+
+    ASSERT_EQ(params.size(), 1u);
+    EXPECT_FLOAT_EQ(params[0].data().scalar<float>(), 2.0f);
+}
+
+TEST(ModuleTest, CollectsLocalAndChildParameters) {
+    ParameterModule root(1.0f);
+
+    root.registerModule<ParameterModule>("child", 2.0f);
+
+    auto params = root.parameters();
+
+    ASSERT_EQ(params.size(), 2u);
+    EXPECT_FLOAT_EQ(params[0].data().scalar<float>(), 1.0f);
+    EXPECT_FLOAT_EQ(params[1].data().scalar<float>(), 2.0f);
+}
+
+TEST(ModuleTest, PreservesRecursiveParameterOrder) {
+    ParameterModule root(1.0f);
+
+    auto* first = root.registerModule<ParameterModule>("first", 2.0f);
+
+    first->registerModule<ParameterModule>("nested", 3.0f);
+
+    root.registerModule<ParameterModule>("second", 4.0f);
+
+    auto params = root.parameters();
+
+    ASSERT_EQ(params.size(), 4u);
+
+    for (std::size_t i = 0; i < params.size(); ++i) {
+        EXPECT_FLOAT_EQ(params[i].data().scalar<float>(), static_cast<float>(i + 1));
+    }
+}
+
+TEST(ModuleTest, PropagatesTrainingModeRecursively) {
+    TestModule root;
+
+    auto* child = root.registerModule<TestModule>("child");
+    auto* grandchild = child->registerModule<TestModule>("grandchild");
+
+    root.eval();
+
+    EXPECT_FALSE(root.isTraining());
+    EXPECT_FALSE(child->isTraining());
+    EXPECT_FALSE(grandchild->isTraining());
+
+    root.train();
+
+    EXPECT_TRUE(root.isTraining());
+    EXPECT_TRUE(child->isTraining());
+    EXPECT_TRUE(grandchild->isTraining());
+}
+
+TEST(ModuleTest, NestedRegistrationInheritsEvaluationMode) {
+    TestModule root;
+    root.eval();
+
+    auto* child = root.registerModule<TestModule>("child");
+    auto* grandchild = child->registerModule<TestModule>("grandchild");
+
+    EXPECT_FALSE(child->isTraining());
+    EXPECT_FALSE(grandchild->isTraining());
+}
+
+TEST(ModuleTest, CollectsParametersFromNestedSequential) {
+    Sequential model;
+
+    auto block = std::make_unique<Sequential>();
+    block->add(std::make_unique<Linear>(2, 4));
+    block->add(std::make_unique<Linear>(4, 3));
+
+    model.add(std::move(block));
+    model.add(std::make_unique<Linear>(3, 1));
+
+    EXPECT_EQ(model.parameters().size(), 6u);
+}
+
+TEST(ModuleTest, CustomResidualModuleForward) {
+    ResidualModule model;
+
+    Tensor input({3.0f});
+    Tensor output = model(input);
+
+    EXPECT_FLOAT_EQ(output.data().scalar<float>(), 9.0f);
+}
+
+TEST(ModuleTest, CustomResidualModuleBackward) {
+    ResidualModule model;
+
+    Tensor input({3.0f}, true);
+    Tensor output = model(input);
+
+    output.backward();
+
+    auto params = model.parameters();
+
+    ASSERT_EQ(params.size(), 1u);
+
+    EXPECT_FLOAT_EQ(input.grad().scalar<float>(), 3.0f);
+    EXPECT_FLOAT_EQ(params[0].grad().scalar<float>(), 3.0f);
 }

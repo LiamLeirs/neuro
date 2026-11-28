@@ -18,13 +18,13 @@ public:
 
     Tensor& beta();
 
-    std::vector<Tensor> parameters() const override;
-
     const af::array& runningMean() const noexcept;
 
     const af::array& runningVar() const noexcept;
 
 protected:
+    std::vector<Tensor> localParameters() const override;
+
     int num_features_;
     double eps_;
     double momentum_;

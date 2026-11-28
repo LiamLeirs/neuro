@@ -61,7 +61,7 @@ Tensor& Conv2D::bias() {
         throw std::logic_error("Conv2D has no bias");
 };
 
-std::vector<Tensor> Conv2D::parameters() const {
+std::vector<Tensor> Conv2D::localParameters() const {
     std::vector<Tensor> params = {weights_};
     if (bias_)
         params.push_back(*bias_);

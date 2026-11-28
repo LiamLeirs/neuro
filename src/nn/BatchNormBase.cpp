@@ -36,7 +36,7 @@ Tensor& BatchNormBase::beta() {
     return beta_;
 }
 
-std::vector<Tensor> BatchNormBase::parameters() const {
+std::vector<Tensor> BatchNormBase::localParameters() const {
     return {gamma_, beta_};
 }
 

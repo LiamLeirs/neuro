@@ -41,7 +41,7 @@ Tensor Linear::forward(const Tensor& input) const {
     return input.matmul(weight_) + bias_;
 };
 
-std::vector<Tensor> Linear::parameters() const {
+std::vector<Tensor> Linear::localParameters() const {
     return {weight_, bias_};
 }
 

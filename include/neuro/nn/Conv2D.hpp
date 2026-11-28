@@ -15,7 +15,9 @@ public:
     // Access to trainable parameters
     Tensor& weights();
     Tensor& bias();
-    std::vector<Tensor> parameters() const override;
+
+protected:
+    std::vector<Tensor> localParameters() const override;
 
 private:
     int in_channels_;

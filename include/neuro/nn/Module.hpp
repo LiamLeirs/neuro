@@ -14,12 +14,24 @@ public:
     Tensor operator()(const Tensor& input) const {
         return forward(input);
     };
-    virtual std::vector<Tensor> parameters() const {
-        return {};
-    };
+
+    std::vector<Tensor> parameters() const {
+        std::vector<Tensor> params = localParameters();
+
+        for (const auto& child : modules_) {
+            auto child_params = child.module->parameters();
+            params.insert(params.end(), child_params.begin(), child_params.end());
+        }
+
+        return params;
+    }
+
     virtual ~Module() = default;
     virtual void train(bool mode = true) {
         training_ = mode;
+        for (auto& child : modules_) {
+            child.module->train(mode);
+        }
     };
     void eval() {
         train(false);
@@ -38,6 +50,10 @@ public:
 
 protected:
     Module* registerModule(std::string name, std::unique_ptr<Module> module);
+
+    virtual std::vector<Tensor> localParameters() const {
+        return {};
+    }
 
     template <typename T, typename... Args>
         requires std::derived_from<T, Module>

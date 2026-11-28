@@ -12,7 +12,9 @@ public:
     // Access to trainable parameters
     Tensor& weight();
     Tensor& bias();
-    std::vector<Tensor> parameters() const override;
+
+protected:
+    std::vector<Tensor> localParameters() const override;
 
 private:
     Tensor weight_;
