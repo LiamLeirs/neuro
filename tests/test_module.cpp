@@ -488,3 +488,137 @@ TEST(ModuleTest, MovingModulePreservesParameterIdentity) {
     ASSERT_EQ(params.size(), 1u);
     EXPECT_FLOAT_EQ(params[0].data().scalar<float>(), 3.0f);
 }
+
+TEST(ModuleTest, NamedParametersReturnsEmptyForParameterlessModule) {
+    TestModule module;
+
+    EXPECT_TRUE(module.namedParameters().empty());
+}
+
+TEST(ModuleTest, NamedParametersIncludesLocalParameters) {
+    TestModule module;
+
+    module.registerParameter("weight", Tensor({1.0f}, true));
+    module.registerParameter("bias", Tensor({2.0f}, true));
+
+    auto params = module.namedParameters();
+
+    ASSERT_EQ(params.size(), 2u);
+
+    EXPECT_EQ(params[0].first, "weight");
+    EXPECT_EQ(params[1].first, "bias");
+
+    EXPECT_FLOAT_EQ(params[0].second.data().scalar<float>(), 1.0f);
+    EXPECT_FLOAT_EQ(params[1].second.data().scalar<float>(), 2.0f);
+}
+
+TEST(ModuleTest, NamedParametersIncludesNestedPrefixes) {
+    TestModule root;
+
+    auto* encoder = root.registerModule<TestModule>("encoder");
+    auto* block = encoder->registerModule<TestModule>("block");
+
+    block->registerModule<ParameterModule>("linear", 3.0f);
+
+    auto params = root.namedParameters();
+
+    ASSERT_EQ(params.size(), 1u);
+
+    EXPECT_EQ(params[0].first, "encoder.block.linear.weight");
+    EXPECT_FLOAT_EQ(params[0].second.data().scalar<float>(), 3.0f);
+}
+
+TEST(ModuleTest, NamedParametersPreservesRecursiveOrder) {
+    ParameterModule root(1.0f);
+
+    auto* first = root.registerModule<ParameterModule>("first", 2.0f);
+    first->registerModule<ParameterModule>("nested", 3.0f);
+
+    root.registerModule<ParameterModule>("second", 4.0f);
+
+    auto named = root.namedParameters();
+    auto unnamed = root.parameters();
+
+    ASSERT_EQ(named.size(), 4u);
+    ASSERT_EQ(named.size(), unnamed.size());
+
+    EXPECT_EQ(named[0].first, "weight");
+    EXPECT_EQ(named[1].first, "first.weight");
+    EXPECT_EQ(named[2].first, "first.nested.weight");
+    EXPECT_EQ(named[3].first, "second.weight");
+
+    for (std::size_t i = 0; i < named.size(); ++i) {
+        EXPECT_FLOAT_EQ(named[i].second.data().scalar<float>(), unnamed[i].data().scalar<float>());
+    }
+}
+
+TEST(ModuleTest, NamedParametersDistinguishesSiblingModules) {
+    TestModule root;
+
+    root.registerModule<ParameterModule>("first", 1.0f);
+    root.registerModule<ParameterModule>("second", 2.0f);
+
+    auto params = root.namedParameters();
+
+    ASSERT_EQ(params.size(), 2u);
+
+    EXPECT_EQ(params[0].first, "first.weight");
+    EXPECT_EQ(params[1].first, "second.weight");
+
+    EXPECT_FLOAT_EQ(params[0].second.data().scalar<float>(), 1.0f);
+    EXPECT_FLOAT_EQ(params[1].second.data().scalar<float>(), 2.0f);
+}
+
+TEST(ModuleTest, NamedParametersSharesParameterIdentity) {
+    ParameterModule module(2.0f);
+
+    auto named = module.namedParameters();
+    auto unnamed = module.parameters();
+
+    ASSERT_EQ(named.size(), 1u);
+    ASSERT_EQ(unnamed.size(), 1u);
+
+    named[0].second.copyFrom(Tensor({4.0f}));
+
+    EXPECT_FLOAT_EQ(unnamed[0].data().scalar<float>(), 4.0f);
+
+    Tensor input({3.0f});
+    Tensor output = module(input);
+
+    EXPECT_FLOAT_EQ(output.data().scalar<float>(), 12.0f);
+
+    output.backward();
+
+    EXPECT_FLOAT_EQ(named[0].second.grad().scalar<float>(), 3.0f);
+    EXPECT_FLOAT_EQ(unnamed[0].grad().scalar<float>(), 3.0f);
+}
+
+TEST(ModuleTest, NamedParametersIncludesFrozenParameters) {
+    TestModule module;
+
+    module.registerParameter("frozen", Tensor({1.0f}, false));
+
+    auto params = module.namedParameters();
+
+    ASSERT_EQ(params.size(), 1u);
+
+    EXPECT_EQ(params[0].first, "frozen");
+    EXPECT_FALSE(params[0].second.requires_grad());
+}
+
+TEST(ModuleTest, NamedParametersUsesSequentialIndices) {
+    Sequential model;
+
+    model.add(std::make_unique<Linear>(2, 4));
+    model.add(std::make_unique<TestModule>());
+    model.add(std::make_unique<Linear>(4, 1));
+
+    auto params = model.namedParameters();
+
+    ASSERT_EQ(params.size(), 4u);
+
+    EXPECT_EQ(params[0].first, "0.weight");
+    EXPECT_EQ(params[1].first, "0.bias");
+    EXPECT_EQ(params[2].first, "2.weight");
+    EXPECT_EQ(params[3].first, "2.bias");
+}

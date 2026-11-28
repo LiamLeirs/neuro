@@ -28,6 +28,24 @@ public:
         return params;
     }
 
+    std::vector<std::pair<std::string, Tensor>> namedParameters() const {
+        std::vector<std::pair<std::string, Tensor>> named_params;
+
+        for (const auto& param : parameters_) {
+            named_params.emplace_back(param.name, param.tensor);
+        }
+
+        for (const auto& child : modules_) {
+            auto child_params = child.module->namedParameters();
+
+            for (const auto& [name, tensor] : child_params) {
+                named_params.emplace_back(child.name + "." + name, tensor);
+            }
+        }
+
+        return named_params;
+    }
+
     virtual ~Module() = default;
     virtual void train(bool mode = true) {
         training_ = mode;
