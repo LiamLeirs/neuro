@@ -10,11 +10,8 @@ public:
     Tensor forward(const Tensor& input) const override;
 
     // Access to trainable parameters
-    Tensor& weight();
-    Tensor& bias();
-
-protected:
-    std::vector<Tensor> localParameters() const override;
+    Tensor weight();
+    Tensor bias();
 
 private:
     Tensor weight_;

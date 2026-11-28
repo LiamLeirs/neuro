@@ -156,8 +156,8 @@ TEST(BatchNorm1DTest, AppliesAffineTransformation) {
     const float gamma[]{2, 3};
     const float beta[]{1, -2};
 
-    norm.gamma() = Tensor(af::array(1, 2, gamma), true);
-    norm.beta() = Tensor(af::array(1, 2, beta), true);
+    norm.gamma().copyFrom(Tensor(af::array(1, 2, gamma), true));
+    norm.beta().copyFrom(Tensor(af::array(1, 2, beta), true));
 
     const float values[]{1, 3, 10, 14};
 

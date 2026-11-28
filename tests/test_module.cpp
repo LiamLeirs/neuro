@@ -16,6 +16,7 @@ namespace {
 class TestModule : public Module {
 public:
     using Module::registerModule;
+    using Module::registerParameter;
 
     Tensor forward(const Tensor& input) const override {
         return input;
@@ -54,15 +55,11 @@ class ParameterModule : public Module {
 public:
     using Module::registerModule;
 
-    explicit ParameterModule(float value) : weight_({value}, true) {}
+    explicit ParameterModule(float value)
+        : weight_(registerParameter("weight", Tensor({value}, true))) {}
 
     Tensor forward(const Tensor& input) const override {
         return input * weight_;
-    }
-
-protected:
-    std::vector<Tensor> localParameters() const override {
-        return {weight_};
     }
 
 private:
@@ -369,4 +366,125 @@ TEST(ModuleTest, CustomResidualModuleBackward) {
 
     EXPECT_FLOAT_EQ(input.grad().scalar<float>(), 3.0f);
     EXPECT_FLOAT_EQ(params[0].grad().scalar<float>(), 3.0f);
+}
+
+TEST(ModuleTest, RegistersParameter) {
+    TestModule module;
+
+    auto registered = module.registerParameter("weight", Tensor({2.0f}, true));
+    auto params = module.parameters();
+
+    ASSERT_EQ(params.size(), 1u);
+    EXPECT_FLOAT_EQ(params[0].data().scalar<float>(), 2.0f);
+    EXPECT_FLOAT_EQ(registered.data().scalar<float>(), 2.0f);
+    EXPECT_TRUE(params[0].requires_grad());
+}
+
+TEST(ModuleTest, RejectsEmptyParameter) {
+    TestModule module;
+
+    EXPECT_THROW(module.registerParameter("weight", Tensor()), std::invalid_argument);
+
+    EXPECT_TRUE(module.parameters().empty());
+}
+
+TEST(ModuleTest, RejectsInvalidParameterNames) {
+    TestModule module;
+    Tensor parameter({1.0f}, true);
+
+    EXPECT_THROW(module.registerParameter("", parameter), std::invalid_argument);
+
+    EXPECT_THROW(module.registerParameter("block.weight", parameter), std::invalid_argument);
+
+    EXPECT_TRUE(module.parameters().empty());
+}
+
+TEST(ModuleTest, RejectsDuplicateParameterName) {
+    TestModule module;
+
+    module.registerParameter("weight", Tensor({1.0f}, true));
+
+    EXPECT_THROW(module.registerParameter("weight", Tensor({2.0f}, true)), std::invalid_argument);
+
+    auto params = module.parameters();
+
+    ASSERT_EQ(params.size(), 1u);
+    EXPECT_FLOAT_EQ(params[0].data().scalar<float>(), 1.0f);
+}
+
+TEST(ModuleTest, RejectsParameterNameMatchingModule) {
+    TestModule module;
+
+    module.registerModule<TestModule>("shared");
+
+    EXPECT_THROW(module.registerParameter("shared", Tensor({1.0f}, true)), std::invalid_argument);
+
+    EXPECT_TRUE(module.parameters().empty());
+}
+
+TEST(ModuleTest, RejectsModuleNameMatchingParameter) {
+    TestModule module;
+
+    module.registerParameter("shared", Tensor({1.0f}, true));
+
+    EXPECT_THROW(module.registerModule<TestModule>("shared"), std::invalid_argument);
+
+    ASSERT_EQ(module.parameters().size(), 1u);
+}
+
+TEST(ModuleTest, RegistersFrozenParameter) {
+    TestModule module;
+
+    module.registerParameter("weight", Tensor({2.0f}, false));
+
+    auto params = module.parameters();
+
+    ASSERT_EQ(params.size(), 1u);
+    EXPECT_FALSE(params[0].requires_grad());
+    EXPECT_FLOAT_EQ(params[0].data().scalar<float>(), 2.0f);
+}
+
+TEST(ModuleTest, RegisteredParametersShareIdentity) {
+    TestModule module;
+
+    Tensor original({1.0f}, true);
+    auto registered = module.registerParameter("weight", original);
+    auto params = module.parameters();
+
+    ASSERT_EQ(params.size(), 1u);
+
+    registered.copyFrom(Tensor({3.0f}));
+
+    EXPECT_FLOAT_EQ(original.data().scalar<float>(), 3.0f);
+    EXPECT_FLOAT_EQ(params[0].data().scalar<float>(), 3.0f);
+
+    params[0].copyFrom(Tensor({5.0f}));
+
+    EXPECT_FLOAT_EQ(registered.data().scalar<float>(), 5.0f);
+    EXPECT_FLOAT_EQ(module.parameters()[0].data().scalar<float>(), 5.0f);
+}
+
+TEST(ModuleTest, MovingModulePreservesParameterIdentity) {
+    TestModule source;
+
+    auto registered = source.registerParameter("weight", Tensor({1.0f}, true));
+
+    TestModule moved(std::move(source));
+
+    registered.copyFrom(Tensor({2.0f}));
+
+    auto params = moved.parameters();
+
+    ASSERT_EQ(params.size(), 1u);
+    EXPECT_FLOAT_EQ(params[0].data().scalar<float>(), 2.0f);
+
+    TestModule destination;
+    destination = std::move(moved);
+
+    registered.copyFrom(Tensor({3.0f}));
+
+    params = destination.parameters();
+
+    ASSERT_EQ(params.size(), 1u);
+    EXPECT_FLOAT_EQ(params[0].data().scalar<float>(), 3.0f);
 }

@@ -168,7 +168,7 @@ TEST(Conv2DModuleTest, BiasAccessorThrowsWhenDisabled) {
 TEST(Conv2DModuleTest, ParametersShareGradientStorage) {
     Conv2D layer(1, 1, 2);
 
-    layer.weights() = constantTensor(af::dim4(1, 1, 2, 2), 1.0f, true);
+    layer.weights().copyFrom(constantTensor(af::dim4(1, 1, 2, 2), 1.0f, true));
 
     const auto params = layer.parameters();
 
@@ -197,7 +197,7 @@ TEST(Conv2DModuleTest, ForwardDefaultConfiguration) {
 TEST(Conv2DModuleTest, ForwardWithoutBias) {
     Conv2D layer(1, 1, 2, 1, 0, 1, false);
 
-    layer.weights() = constantTensor(af::dim4(1, 1, 2, 2), 2.0f, true);
+    layer.weights().copyFrom(constantTensor(af::dim4(1, 1, 2, 2), 2.0f, true));
 
     Tensor input = constantTensor(af::dim4(1, 1, 3, 3), 1.0f);
 
@@ -210,9 +210,9 @@ TEST(Conv2DModuleTest, ForwardWithoutBias) {
 TEST(Conv2DModuleTest, ForwardWithBias) {
     Conv2D layer(1, 1, 2);
 
-    layer.weights() = constantTensor(af::dim4(1, 1, 2, 2), 2.0f, true);
+    layer.weights().copyFrom(constantTensor(af::dim4(1, 1, 2, 2), 2.0f, true));
 
-    layer.bias() = constantTensor(af::dim4(1, 1), 3.0f, true);
+    layer.bias().copyFrom(constantTensor(af::dim4(1, 1), 3.0f, true));
 
     Tensor input = constantTensor(af::dim4(1, 1, 3, 3), 1.0f);
 
@@ -222,11 +222,11 @@ TEST(Conv2DModuleTest, ForwardWithBias) {
 TEST(Conv2DModuleTest, BiasBroadcastsAcrossBatchAndSpatialDimensions) {
     Conv2D layer(1, 3, 2);
 
-    layer.weights() = constantTensor(af::dim4(3, 1, 2, 2), 0.0f, true);
+    layer.weights().copyFrom(constantTensor(af::dim4(3, 1, 2, 2), 0.0f, true));
 
     const float bias_values[] = {1.0f, 2.0f, 3.0f};
 
-    layer.bias() = Tensor(af::array(af::dim4(1, 3), bias_values), true);
+    layer.bias().copyFrom(Tensor(af::array(af::dim4(1, 3), bias_values), true));
 
     Tensor input = constantTensor(af::dim4(2, 1, 4, 5), 1.0f);
 
@@ -280,7 +280,7 @@ TEST(Conv2DModuleTest, ForwardRejectsMismatchedInputChannels) {
 TEST(Conv2DModuleTest, BackwardComputesAllGradients) {
     Conv2D layer(1, 1, 2);
 
-    layer.weights() = constantTensor(af::dim4(1, 1, 2, 2), 2.0f, true);
+    layer.weights().copyFrom(constantTensor(af::dim4(1, 1, 2, 2), 2.0f, true));
 
     Tensor input = constantTensor(af::dim4(1, 1, 3, 3), 1.0f, true);
 
@@ -299,7 +299,7 @@ TEST(Conv2DModuleTest, BackwardComputesAllGradients) {
 TEST(Conv2DModuleTest, BackwardWithoutBias) {
     Conv2D layer(1, 1, 2, 1, 0, 1, false);
 
-    layer.weights() = constantTensor(af::dim4(1, 1, 2, 2), 1.0f, true);
+    layer.weights().copyFrom(constantTensor(af::dim4(1, 1, 2, 2), 1.0f, true));
 
     Tensor input = constantTensor(af::dim4(1, 1, 3, 3), 1.0f, true);
 
@@ -378,7 +378,7 @@ TEST(Conv2DModuleTest, RespectsNoGradGuard) {
 TEST(Conv2DModuleTest, SGDUpdatesWeightsAndBias) {
     Conv2D layer(1, 1, 2);
 
-    layer.weights() = constantTensor(af::dim4(1, 1, 2, 2), 1.0f, true);
+    layer.weights().copyFrom(constantTensor(af::dim4(1, 1, 2, 2), 1.0f, true));
 
     neuro::SGD optimizer(layer.parameters(), 0.1f);
 
@@ -445,9 +445,9 @@ TEST(Conv2DModuleTest, SequentialBackward) {
     Conv2D first(1, 2, 2);
     Conv2D second(2, 1, 2);
 
-    first.weights() = constantTensor(af::dim4(2, 1, 2, 2), 1.0f, true);
+    first.weights().copyFrom(constantTensor(af::dim4(2, 1, 2, 2), 1.0f, true));
 
-    second.weights() = constantTensor(af::dim4(1, 2, 2, 2), 1.0f, true);
+    second.weights().copyFrom(constantTensor(af::dim4(1, 2, 2, 2), 1.0f, true));
 
     neuro::nn::Sequential model(std::move(first), neuro::nn::ReLU(), std::move(second),
                                 neuro::nn::Flatten());

@@ -13,11 +13,8 @@ public:
     Tensor forward(const Tensor& input) const override;
 
     // Access to trainable parameters
-    Tensor& weights();
-    Tensor& bias();
-
-protected:
-    std::vector<Tensor> localParameters() const override;
+    Tensor weights();
+    Tensor bias();
 
 private:
     int in_channels_;

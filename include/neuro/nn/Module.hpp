@@ -16,8 +16,10 @@ public:
     };
 
     std::vector<Tensor> parameters() const {
-        std::vector<Tensor> params = localParameters();
-
+        std::vector<Tensor> params = {};
+        for (const auto& param : parameters_) {
+            params.push_back(param.tensor);
+        }
         for (const auto& child : modules_) {
             auto child_params = child.module->parameters();
             params.insert(params.end(), child_params.begin(), child_params.end());
@@ -51,9 +53,7 @@ public:
 protected:
     Module* registerModule(std::string name, std::unique_ptr<Module> module);
 
-    virtual std::vector<Tensor> localParameters() const {
-        return {};
-    }
+    Tensor registerParameter(std::string name, Tensor parameter);
 
     template <typename T, typename... Args>
         requires std::derived_from<T, Module>
@@ -73,8 +73,16 @@ protected:
     }
 
 private:
+    struct NamedParameter {
+        std::string name;
+        Tensor tensor;
+    };
+
+    void validateRegistrationName(const std::string& name) const;
+
     bool training_ = true;
     std::vector<NamedModule> modules_;
+    std::vector<NamedParameter> parameters_;
 };
 
 } // namespace neuro::nn

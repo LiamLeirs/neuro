@@ -70,9 +70,9 @@ TEST(Linear, ForwardShape) {
 TEST(Linear, ForwardKnownValues) {
     Linear layer(2, 2);
 
-    layer.weight() = Tensor(Matrix{{2, 1}, {1, 3}}, true);
+    layer.weight().copyFrom(Tensor(Matrix{{2, 1}, {1, 3}}, true));
 
-    layer.bias() = Tensor(Matrix{{1, 2}}, true);
+    layer.bias().copyFrom(Tensor(Matrix{{1, 2}}, true));
 
     Tensor input(Matrix{{1, 2}, {3, 4}});
 
@@ -100,9 +100,9 @@ TEST(Linear, CallOperatorMatchesForward) {
 TEST(LinearGrad, WeightGradients) {
     Linear layer(2, 2);
 
-    layer.weight() = Tensor(Matrix{{2, 1}, {1, 3}}, true);
+    layer.weight().copyFrom(Tensor(Matrix{{2, 1}, {1, 3}}, true));
 
-    layer.bias() = Tensor(Matrix{{1, 2}}, true);
+    layer.bias().copyFrom(Tensor(Matrix{{1, 2}}, true));
 
     Tensor input(Matrix{{1, 2}, {3, 4}});
 
@@ -116,9 +116,9 @@ TEST(LinearGrad, WeightGradients) {
 TEST(LinearGrad, BiasGradients) {
     Linear layer(2, 2);
 
-    layer.weight() = Tensor(Matrix{{2, 1}, {1, 3}}, true);
+    layer.weight().copyFrom(Tensor(Matrix{{2, 1}, {1, 3}}, true));
 
-    layer.bias() = Tensor(Matrix{{1, 2}}, true);
+    layer.bias().copyFrom(Tensor(Matrix{{1, 2}}, true));
 
     Tensor input(Matrix{{1, 2}, {3, 4}});
 
@@ -131,9 +131,9 @@ TEST(LinearGrad, BiasGradients) {
 TEST(LinearGrad, InputGradients) {
     Linear layer(2, 2);
 
-    layer.weight() = Tensor(Matrix{{2, 1}, {1, 3}}, true);
+    layer.weight().copyFrom(Tensor(Matrix{{2, 1}, {1, 3}}, true));
 
-    layer.bias() = Tensor(Matrix{{1, 2}}, true);
+    layer.bias().copyFrom(Tensor(Matrix{{1, 2}}, true));
 
     Tensor input(Matrix{{1, 2}, {3, 4}}, true);
 
@@ -146,9 +146,9 @@ TEST(LinearGrad, InputGradients) {
 TEST(LinearGrad, AllGradientsTogether) {
     Linear layer(2, 2);
 
-    layer.weight() = Tensor(Matrix{{2, 1}, {1, 3}}, true);
+    layer.weight().copyFrom(Tensor(Matrix{{2, 1}, {1, 3}}, true));
 
-    layer.bias() = Tensor(Matrix{{1, 2}}, true);
+    layer.bias().copyFrom(Tensor(Matrix{{1, 2}}, true));
 
     Tensor input(Matrix{{1, 2}, {3, 4}}, true);
 
@@ -165,9 +165,9 @@ TEST(LinearGrad, AllGradientsTogether) {
 TEST(LinearGrad, DifferentBatchSizes) {
     Linear layer(2, 3);
 
-    layer.weight() = Tensor(Matrix{{1, 2, 3}, {4, 5, 6}}, true);
+    layer.weight().copyFrom(Tensor(Matrix{{1, 2, 3}, {4, 5, 6}}, true));
 
-    layer.bias() = Tensor(Matrix{{0, 0, 0}}, true);
+    layer.bias().copyFrom(Tensor(Matrix{{0, 0, 0}}, true));
 
     Tensor input(Matrix{{1, 2}, {3, 4}, {5, 6}, {7, 8}});
 
@@ -184,9 +184,9 @@ TEST(LinearGrad, DifferentBatchSizes) {
 TEST(Linear, RepeatedForwardUsesSameParameters) {
     Linear layer(2, 1);
 
-    layer.weight() = Tensor(Matrix{{2}, {3}}, true);
+    layer.weight().copyFrom(Tensor(Matrix{{2}, {3}}, true));
 
-    layer.bias() = Tensor(Matrix{{1}}, true);
+    layer.bias().copyFrom(Tensor(Matrix{{1}}, true));
 
     Tensor input(Matrix{{1, 2}, {3, 4}});
 
@@ -201,9 +201,9 @@ TEST(Linear, RepeatedForwardUsesSameParameters) {
 TEST(LinearGrad, SharedParametersAccumulateGradients) {
     Linear layer(2, 1);
 
-    layer.weight() = Tensor(Matrix{{2}, {3}}, true);
+    layer.weight().copyFrom(Tensor(Matrix{{2}, {3}}, true));
 
-    layer.bias() = Tensor(Matrix{{1}}, true);
+    layer.bias().copyFrom(Tensor(Matrix{{1}}, true));
 
     Tensor firstInput(Matrix{{1, 2}});
     Tensor secondInput(Matrix{{3, 4}});

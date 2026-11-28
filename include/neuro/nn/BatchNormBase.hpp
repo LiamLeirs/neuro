@@ -14,17 +14,15 @@ protected:
     Tensor normalize(const Tensor& input, std::span<const int> dims) const;
 
 public:
-    Tensor& gamma();
+    Tensor gamma();
 
-    Tensor& beta();
+    Tensor beta();
 
     const af::array& runningMean() const noexcept;
 
     const af::array& runningVar() const noexcept;
 
 protected:
-    std::vector<Tensor> localParameters() const override;
-
     int num_features_;
     double eps_;
     double momentum_;

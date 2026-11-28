@@ -20,15 +20,15 @@ neuro::Tensor glorot_init(int in_features, int out_features) {
 namespace neuro::nn {
 
 Linear::Linear(int in_features, int out_features)
-    : weight_(glorot_init(in_features, out_features)),
-      bias_(Tensor(af::constant(0, 1, out_features), true)), in_features_(in_features),
-      out_features_(out_features) {};
+    : weight_(registerParameter("weight", glorot_init(in_features, out_features))),
+      bias_(registerParameter("bias", Tensor(af::constant(0, 1, out_features), true))),
+      in_features_(in_features), out_features_(out_features) {};
 
-Tensor& Linear::weight() {
+Tensor Linear::weight() {
     return weight_;
 };
 
-Tensor& Linear::bias() {
+Tensor Linear::bias() {
     return bias_;
 };
 
@@ -40,9 +40,5 @@ Tensor Linear::forward(const Tensor& input) const {
     }
     return input.matmul(weight_) + bias_;
 };
-
-std::vector<Tensor> Linear::localParameters() const {
-    return {weight_, bias_};
-}
 
 } // namespace neuro::nn

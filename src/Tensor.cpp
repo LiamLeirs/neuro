@@ -1334,4 +1334,17 @@ Tensor Tensor::where(const Tensor& condition, const Tensor& x, const Tensor& y) 
                       });
 }
 
+void Tensor::copyFrom(const Tensor& source) {
+    if (data().elements() == 0 || source.data().elements() == 0) {
+        throw std::invalid_argument("Tensors are empty");
+    }
+    if (shape() != source.shape()) {
+        throw std::invalid_argument("Shape mismatch");
+    }
+    if (data().type() != source.data().type()) {
+        throw std::invalid_argument("Dtype mismatch");
+    }
+    impl_->data_ = source.impl_->data_.copy();
+}
+
 } // namespace neuro

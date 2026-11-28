@@ -22,22 +22,20 @@ BatchNormBase::BatchNormBase(int num_features, double eps, double momentum)
     if (momentum_ < 0 || momentum_ > 1 || !std::isfinite(momentum_)) {
         throw std::invalid_argument("Momentum must be in [0, 1]");
     }
-    gamma_ = Tensor(af::constant(1, af::dim4(1, num_features_), f32), true);
-    beta_ = Tensor(af::constant(0, af::dim4(1, num_features_), f32), true);
+    gamma_ =
+        registerParameter("gamma", Tensor(af::constant(1, af::dim4(1, num_features_), f32), true));
+    beta_ =
+        registerParameter("beta", Tensor(af::constant(0, af::dim4(1, num_features_), f32), true));
     running_mean_ = af::constant(0, af::dim4(1, num_features_), f32);
     running_var_ = af::constant(1, af::dim4(1, num_features_), f32);
 }
 
-Tensor& BatchNormBase::gamma() {
+Tensor BatchNormBase::gamma() {
     return gamma_;
 }
 
-Tensor& BatchNormBase::beta() {
+Tensor BatchNormBase::beta() {
     return beta_;
-}
-
-std::vector<Tensor> BatchNormBase::localParameters() const {
-    return {gamma_, beta_};
 }
 
 const af::array& BatchNormBase::runningMean() const noexcept {

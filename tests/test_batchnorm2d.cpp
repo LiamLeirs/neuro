@@ -108,8 +108,8 @@ TEST(BatchNorm2DTest, SupportsSingletonSpatialDimensions) {
 TEST(BatchNorm2DTest, AppliesAffineTransformation) {
     BatchNorm2D norm(1);
 
-    norm.gamma() = Tensor(af::constant(2, 1, 1), true);
-    norm.beta() = Tensor(af::constant(3, 1, 1), true);
+    norm.gamma().copyFrom(Tensor(af::constant(2, 1, 1), true));
+    norm.beta().copyFrom(Tensor(af::constant(3, 1, 1), true));
 
     const float values[]{1, 3, 5, 7};
 

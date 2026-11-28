@@ -29,7 +29,7 @@ Conv2D::Conv2D(int in_channels, int out_channels, int kernel_size, int stride, i
                int dilation, bool bias)
     : in_channels_(in_channels), out_channels_(out_channels), kernel_size_(kernel_size),
       stride_(stride), padding_(padding), dilation_(dilation),
-      weights_(glorot_init(in_channels, out_channels, kernel_size)) {
+      weights_(registerParameter("weight", glorot_init(in_channels, out_channels, kernel_size))) {
     if (stride_ < 1)
         throw std::invalid_argument("Stride must be greater than zero");
     if (padding_ < 0) {
@@ -39,7 +39,7 @@ Conv2D::Conv2D(int in_channels, int out_channels, int kernel_size, int stride, i
         throw std::invalid_argument("Dilation must be greater than zero");
     }
     if (bias) {
-        bias_ = Tensor(af::constant(0, 1, out_channels), true);
+        bias_ = registerParameter("bias", Tensor(af::constant(0, 1, out_channels), true));
     }
 };
 
@@ -51,21 +51,14 @@ Tensor Conv2D::forward(const Tensor& input) const {
     return result;
 };
 
-Tensor& Conv2D::weights() {
+Tensor Conv2D::weights() {
     return weights_;
 };
-Tensor& Conv2D::bias() {
+Tensor Conv2D::bias() {
     if (bias_)
         return *bias_;
     else
         throw std::logic_error("Conv2D has no bias");
-};
-
-std::vector<Tensor> Conv2D::localParameters() const {
-    std::vector<Tensor> params = {weights_};
-    if (bias_)
-        params.push_back(*bias_);
-    return params;
 };
 
 } // namespace neuro::nn

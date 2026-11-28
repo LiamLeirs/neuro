@@ -81,6 +81,8 @@ public:
 
     static Tensor where(const Tensor& condition, const Tensor& x, const Tensor& y);
 
+    void copyFrom(const Tensor& source);
+
     void backward();
     void zeroGrad();
 

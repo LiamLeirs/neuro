@@ -289,3 +289,94 @@ TEST(TensorReduction, MeanSingletonDimension) {
 
     expectArrayNear(result.data(), af::dim4(2, 2), {1, 3, 2, 4});
 }
+
+TEST(TensorTest, CopyFromUpdatesSharedHandles) {
+    Tensor a({1.0f, 2.0f}, true);
+    Tensor b = a;
+    Tensor source({3.0f, 4.0f});
+
+    a.copyFrom(source);
+
+    EXPECT_FLOAT_EQ(b.data()(0).scalar<float>(), 3.0f);
+    EXPECT_FLOAT_EQ(b.data()(1).scalar<float>(), 4.0f);
+    EXPECT_TRUE(a.requires_grad());
+    EXPECT_TRUE(b.requires_grad());
+}
+
+TEST(TensorTest, CopyFromPreservesSourceIndependence) {
+    Tensor source({1.0f, 2.0f});
+    Tensor destination({0.0f, 0.0f});
+
+    destination.copyFrom(source);
+    source.copyFrom(Tensor({3.0f, 4.0f}));
+
+    EXPECT_FLOAT_EQ(destination.data()(0).scalar<float>(), 1.0f);
+    EXPECT_FLOAT_EQ(destination.data()(1).scalar<float>(), 2.0f);
+}
+
+TEST(TensorTest, CopyFromPreservesGradients) {
+    Tensor destination({1.0f, 2.0f}, true);
+
+    (destination * 3.0).sum().backward();
+
+    destination.copyFrom(Tensor({4.0f, 5.0f}));
+
+    EXPECT_FLOAT_EQ(destination.grad()(0).scalar<float>(), 3.0f);
+    EXPECT_FLOAT_EQ(destination.grad()(1).scalar<float>(), 3.0f);
+    EXPECT_TRUE(destination.requires_grad());
+}
+
+TEST(TensorTest, CopyFromDoesNotCreateAutogradDependencies) {
+    Tensor source({1.0f, 2.0f}, true);
+    Tensor destination({0.0f, 0.0f}, true);
+
+    destination.copyFrom(source);
+    destination.sum().backward();
+
+    EXPECT_FLOAT_EQ(af::sum<float>(source.grad()), 0.0f);
+    EXPECT_FLOAT_EQ(af::sum<float>(destination.grad()), 2.0f);
+}
+
+TEST(TensorTest, CopyFromPreservesDisabledGradientTracking) {
+    Tensor source({1.0f, 2.0f}, true);
+    Tensor destination({0.0f, 0.0f});
+
+    destination.copyFrom(source);
+
+    EXPECT_FALSE(destination.requires_grad());
+}
+
+TEST(TensorTest, CopyFromRejectsEmptyTensors) {
+    Tensor empty;
+    Tensor valid({1.0f});
+
+    EXPECT_THROW(empty.copyFrom(valid), std::invalid_argument);
+    EXPECT_THROW(valid.copyFrom(empty), std::invalid_argument);
+}
+
+TEST(TensorTest, CopyFromRejectsShapeMismatch) {
+    Tensor destination({1.0f, 2.0f});
+    Tensor source({3.0f, 4.0f, 5.0f});
+
+    EXPECT_THROW(destination.copyFrom(source), std::invalid_argument);
+
+    EXPECT_FLOAT_EQ(destination.data()(0).scalar<float>(), 1.0f);
+    EXPECT_FLOAT_EQ(destination.data()(1).scalar<float>(), 2.0f);
+}
+
+TEST(TensorTest, CopyFromRejectsDtypeMismatch) {
+    Tensor destination(af::constant(1, 2, f32));
+    Tensor source(af::constant(2, 2, f64));
+
+    EXPECT_THROW(destination.copyFrom(source), std::invalid_argument);
+}
+
+TEST(TensorTest, CopyFromSupportsSelfCopy) {
+    Tensor tensor({1.0f, 2.0f}, true);
+
+    tensor.copyFrom(tensor);
+
+    EXPECT_FLOAT_EQ(tensor.data()(0).scalar<float>(), 1.0f);
+    EXPECT_FLOAT_EQ(tensor.data()(1).scalar<float>(), 2.0f);
+    EXPECT_TRUE(tensor.requires_grad());
+}
