@@ -1,5 +1,6 @@
 #include "neuro/nn/BatchNormBase.hpp"
 
+#include "neuro/GradMode.hpp"
 #include "neuro/Tensor.hpp"
 
 #include <af/data.h>
@@ -26,23 +27,25 @@ BatchNormBase::BatchNormBase(int num_features, double eps, double momentum)
         registerParameter("gamma", Tensor(af::constant(1, af::dim4(1, num_features_), f32), true));
     beta_ =
         registerParameter("beta", Tensor(af::constant(0, af::dim4(1, num_features_), f32), true));
-    running_mean_ = af::constant(0, af::dim4(1, num_features_), f32);
-    running_var_ = af::constant(1, af::dim4(1, num_features_), f32);
+    running_mean_ =
+        registerBuffer("running_mean", Tensor(af::constant(0, af::dim4(1, num_features_), f32)));
+    running_var_ =
+        registerBuffer("running_var", Tensor(af::constant(1, af::dim4(1, num_features_), f32)));
 }
 
-Tensor BatchNormBase::gamma() {
+Tensor BatchNormBase::gamma() const {
     return gamma_;
 }
 
-Tensor BatchNormBase::beta() {
+Tensor BatchNormBase::beta() const {
     return beta_;
 }
 
-const af::array& BatchNormBase::runningMean() const noexcept {
+Tensor BatchNormBase::runningMean() const noexcept {
     return running_mean_;
 }
 
-const af::array& BatchNormBase::runningVar() const noexcept {
+Tensor BatchNormBase::runningVar() const noexcept {
     return running_var_;
 }
 
@@ -68,14 +71,19 @@ Tensor BatchNormBase::normalize(const Tensor& input, std::span<const int> dims) 
         Tensor mean = reduceMean(input, dims);
         centered = input - mean;
         var = reduceMean(centered * centered, dims);
-        af::array unbiased_var = var.data() * (n / (n - 1.0));
-        running_mean_ = (1 - momentum_) * running_mean_ + momentum_ * mean.data();
-        running_var_ = (1 - momentum_) * running_var_ + momentum_ * unbiased_var;
-        running_mean_.eval();
-        running_var_.eval();
+
+        {
+            NoGradGuard guard;
+
+            Tensor unbiased_var = var * (n / (n - 1.0));
+
+            running_mean_.copyFrom((1 - momentum_) * running_mean_ + momentum_ * mean);
+
+            running_var_.copyFrom((1 - momentum_) * running_var_ + momentum_ * unbiased_var);
+        }
     } else {
-        centered = input - Tensor(running_mean_, false);
-        var = Tensor(running_var_, false);
+        centered = input - running_mean_;
+        var = running_var_;
     }
     Tensor normalized = centered / (var + eps_).sqrt();
     return gamma_ * normalized + beta_;

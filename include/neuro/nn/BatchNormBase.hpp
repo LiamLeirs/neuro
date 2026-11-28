@@ -14,13 +14,13 @@ protected:
     Tensor normalize(const Tensor& input, std::span<const int> dims) const;
 
 public:
-    Tensor gamma();
+    Tensor gamma() const;
 
-    Tensor beta();
+    Tensor beta() const;
 
-    const af::array& runningMean() const noexcept;
+    Tensor runningMean() const noexcept;
 
-    const af::array& runningVar() const noexcept;
+    Tensor runningVar() const noexcept;
 
 protected:
     int num_features_;
@@ -29,8 +29,8 @@ protected:
     Tensor gamma_;
     Tensor beta_;
 
-    mutable af::array running_mean_;
-    mutable af::array running_var_;
+    mutable Tensor running_mean_;
+    mutable Tensor running_var_;
 };
 
 } // namespace neuro::nn

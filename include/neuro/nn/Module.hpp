@@ -29,21 +29,15 @@ public:
     }
 
     std::vector<std::pair<std::string, Tensor>> namedParameters() const {
-        std::vector<std::pair<std::string, Tensor>> named_params;
+        std::vector<std::pair<std::string, Tensor>> result;
+        collectNamedTensors(&Module::parameters_, "", result);
+        return result;
+    }
 
-        for (const auto& param : parameters_) {
-            named_params.emplace_back(param.name, param.tensor);
-        }
-
-        for (const auto& child : modules_) {
-            auto child_params = child.module->namedParameters();
-
-            for (const auto& [name, tensor] : child_params) {
-                named_params.emplace_back(child.name + "." + name, tensor);
-            }
-        }
-
-        return named_params;
+    std::vector<std::pair<std::string, Tensor>> namedBuffers() const {
+        std::vector<std::pair<std::string, Tensor>> result;
+        collectNamedTensors(&Module::buffers_, "", result);
+        return result;
     }
 
     virtual ~Module() = default;
@@ -73,6 +67,8 @@ protected:
 
     Tensor registerParameter(std::string name, Tensor parameter);
 
+    Tensor registerBuffer(std::string name, Tensor buffer);
+
     template <typename T, typename... Args>
         requires std::derived_from<T, Module>
     T* registerModule(std::string name, Args&&... args) {
@@ -91,16 +87,30 @@ protected:
     }
 
 private:
-    struct NamedParameter {
+    struct NamedTensor {
         std::string name;
         Tensor tensor;
+    };
+
+    void collectNamedTensors(const std::vector<NamedTensor> Module::* registry,
+                             const std::string& prefix,
+                             std::vector<std::pair<std::string, Tensor>>& result) const {
+        const auto& tensors = this->*registry;
+        for (const auto& named_tensor : tensors) {
+            result.emplace_back(prefix + named_tensor.name, named_tensor.tensor);
+        }
+
+        for (const auto& child : modules_) {
+            child.module->collectNamedTensors(registry, prefix + child.name + ".", result);
+        }
     };
 
     void validateRegistrationName(const std::string& name) const;
 
     bool training_ = true;
     std::vector<NamedModule> modules_;
-    std::vector<NamedParameter> parameters_;
+    std::vector<NamedTensor> parameters_;
+    std::vector<NamedTensor> buffers_;
 };
 
 } // namespace neuro::nn

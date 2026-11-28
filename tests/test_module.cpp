@@ -1,3 +1,5 @@
+#include "neuro/nn/BatchNorm1D.hpp"
+#include "neuro/nn/BatchNorm2D.hpp"
 #include "neuro/nn/Linear.hpp"
 #include "neuro/nn/Module.hpp"
 #include "neuro/nn/Sequential.hpp"
@@ -15,6 +17,7 @@ namespace {
 
 class TestModule : public Module {
 public:
+    using Module::registerBuffer;
     using Module::registerModule;
     using Module::registerParameter;
 
@@ -621,4 +624,191 @@ TEST(ModuleTest, NamedParametersUsesSequentialIndices) {
     EXPECT_EQ(params[1].first, "0.bias");
     EXPECT_EQ(params[2].first, "2.weight");
     EXPECT_EQ(params[3].first, "2.bias");
+}
+
+TEST(ModuleTest, RegistersBuffer) {
+    TestModule module;
+
+    module.registerBuffer("running_mean", Tensor({2.0f}));
+
+    auto buffers = module.namedBuffers();
+
+    ASSERT_EQ(buffers.size(), 1u);
+    EXPECT_EQ(buffers[0].first, "running_mean");
+    EXPECT_FLOAT_EQ(buffers[0].second.data().scalar<float>(), 2.0f);
+    EXPECT_FALSE(buffers[0].second.requires_grad());
+}
+
+TEST(ModuleTest, RejectsEmptyBuffer) {
+    TestModule module;
+
+    EXPECT_THROW(module.registerBuffer("buffer", Tensor()), std::invalid_argument);
+
+    EXPECT_TRUE(module.namedBuffers().empty());
+}
+
+TEST(ModuleTest, RejectsBufferRequiringGradients) {
+    TestModule module;
+
+    EXPECT_THROW(module.registerBuffer("buffer", Tensor({1.0f}, true)), std::invalid_argument);
+
+    EXPECT_TRUE(module.namedBuffers().empty());
+}
+
+TEST(ModuleTest, RejectsInvalidBufferNames) {
+    TestModule module;
+
+    EXPECT_THROW(module.registerBuffer("", Tensor({1.0f})), std::invalid_argument);
+
+    EXPECT_THROW(module.registerBuffer("block.buffer", Tensor({1.0f})), std::invalid_argument);
+
+    EXPECT_TRUE(module.namedBuffers().empty());
+}
+
+TEST(ModuleTest, RejectsDuplicateBufferName) {
+    TestModule module;
+
+    module.registerBuffer("buffer", Tensor({1.0f}));
+
+    EXPECT_THROW(module.registerBuffer("buffer", Tensor({2.0f})), std::invalid_argument);
+
+    auto buffers = module.namedBuffers();
+
+    ASSERT_EQ(buffers.size(), 1u);
+    EXPECT_FLOAT_EQ(buffers[0].second.data().scalar<float>(), 1.0f);
+}
+
+TEST(ModuleTest, RejectsBufferParameterNameCollisions) {
+    TestModule module;
+
+    module.registerParameter("weight", Tensor({1.0f}, true));
+    module.registerBuffer("mean", Tensor({0.0f}));
+
+    EXPECT_THROW(module.registerBuffer("weight", Tensor({0.0f})), std::invalid_argument);
+
+    EXPECT_THROW(module.registerParameter("mean", Tensor({1.0f}, true)), std::invalid_argument);
+}
+
+TEST(ModuleTest, RejectsBufferModuleNameCollisions) {
+    TestModule module;
+
+    module.registerModule<TestModule>("child");
+    module.registerBuffer("mean", Tensor({0.0f}));
+
+    EXPECT_THROW(module.registerBuffer("child", Tensor({0.0f})), std::invalid_argument);
+
+    EXPECT_THROW(module.registerModule<TestModule>("mean"), std::invalid_argument);
+}
+
+TEST(ModuleTest, RegisteredBuffersShareIdentity) {
+    TestModule module;
+
+    Tensor original({1.0f});
+    Tensor registered = module.registerBuffer("buffer", original);
+
+    registered.copyFrom(Tensor({2.0f}));
+
+    auto buffers = module.namedBuffers();
+
+    ASSERT_EQ(buffers.size(), 1u);
+    EXPECT_FLOAT_EQ(original.data().scalar<float>(), 2.0f);
+    EXPECT_FLOAT_EQ(buffers[0].second.data().scalar<float>(), 2.0f);
+
+    buffers[0].second.copyFrom(Tensor({3.0f}));
+
+    EXPECT_FLOAT_EQ(registered.data().scalar<float>(), 3.0f);
+    EXPECT_FLOAT_EQ(original.data().scalar<float>(), 3.0f);
+}
+
+TEST(ModuleTest, NamedBuffersPreservesRecursiveOrder) {
+    TestModule root;
+
+    root.registerBuffer("mean", Tensor({1.0f}));
+    root.registerBuffer("var", Tensor({2.0f}));
+
+    auto* first = root.registerModule<TestModule>("first");
+    first->registerBuffer("mean", Tensor({3.0f}));
+
+    auto* nested = first->registerModule<TestModule>("nested");
+    nested->registerBuffer("mean", Tensor({4.0f}));
+
+    auto* second = root.registerModule<TestModule>("second");
+    second->registerBuffer("mean", Tensor({5.0f}));
+
+    auto buffers = root.namedBuffers();
+
+    ASSERT_EQ(buffers.size(), 5u);
+
+    EXPECT_EQ(buffers[0].first, "mean");
+    EXPECT_EQ(buffers[1].first, "var");
+    EXPECT_EQ(buffers[2].first, "first.mean");
+    EXPECT_EQ(buffers[3].first, "first.nested.mean");
+    EXPECT_EQ(buffers[4].first, "second.mean");
+
+    for (std::size_t i = 0; i < buffers.size(); ++i) {
+        EXPECT_FLOAT_EQ(buffers[i].second.data().scalar<float>(), static_cast<float>(i + 1));
+    }
+}
+
+TEST(ModuleTest, ParameterAndBufferDiscoveryRemainSeparate) {
+    TestModule root;
+
+    root.registerParameter("weight", Tensor({1.0f}, true));
+    root.registerBuffer("mean", Tensor({2.0f}));
+
+    auto* child = root.registerModule<TestModule>("child");
+
+    child->registerParameter("weight", Tensor({3.0f}, true));
+    child->registerBuffer("mean", Tensor({4.0f}));
+
+    auto params = root.parameters();
+    auto named_params = root.namedParameters();
+    auto buffers = root.namedBuffers();
+
+    ASSERT_EQ(params.size(), 2u);
+    ASSERT_EQ(named_params.size(), 2u);
+    ASSERT_EQ(buffers.size(), 2u);
+
+    EXPECT_EQ(named_params[0].first, "weight");
+    EXPECT_EQ(named_params[1].first, "child.weight");
+
+    EXPECT_EQ(buffers[0].first, "mean");
+    EXPECT_EQ(buffers[1].first, "child.mean");
+
+    EXPECT_FLOAT_EQ(params[0].data().scalar<float>(), 1.0f);
+    EXPECT_FLOAT_EQ(params[1].data().scalar<float>(), 3.0f);
+    EXPECT_FLOAT_EQ(buffers[0].second.data().scalar<float>(), 2.0f);
+    EXPECT_FLOAT_EQ(buffers[1].second.data().scalar<float>(), 4.0f);
+}
+
+TEST(ModuleTest, NamedBuffersReturnsEmptyWithoutBuffers) {
+    TestModule root;
+
+    root.registerModule<ParameterModule>("child", 1.0f);
+
+    EXPECT_TRUE(root.namedBuffers().empty());
+}
+
+TEST(ModuleTest, DiscoversBatchNormBuffersInNestedSequential) {
+    Sequential model(Linear(4, 4), BatchNorm1D(4));
+
+    model.add(std::make_unique<Sequential>(BatchNorm2D(4), BatchNorm2D(4)));
+
+    auto buffers = model.namedBuffers();
+
+    ASSERT_EQ(buffers.size(), 6u);
+
+    EXPECT_EQ(buffers[0].first, "1.running_mean");
+    EXPECT_EQ(buffers[1].first, "1.running_var");
+    EXPECT_EQ(buffers[2].first, "2.0.running_mean");
+    EXPECT_EQ(buffers[3].first, "2.0.running_var");
+    EXPECT_EQ(buffers[4].first, "2.1.running_mean");
+    EXPECT_EQ(buffers[5].first, "2.1.running_var");
+
+    EXPECT_EQ(model.parameters().size(), 8u);
+
+    for (const auto& [name, buffer] : buffers) {
+        EXPECT_FALSE(buffer.requires_grad());
+        EXPECT_EQ(buffer.shape(), af::dim4(1, 4));
+    }
 }

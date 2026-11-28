@@ -2,6 +2,7 @@
 #include "neuro/Tensor.hpp"
 #include "neuro/nn/BatchNorm1D.hpp"
 
+#include <af/array.h>
 #include <arrayfire.h>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -20,8 +21,11 @@ std::vector<float> toHost(const af::array& array) {
     return values;
 }
 
-void expectValues(const af::array& array, const std::vector<float>& expected,
+void expectValues(const Tensor& tensor, const std::vector<float>& expected,
                   double tolerance = 1e-5) {
+
+    af::array array = tensor.data();
+
     const auto actual = toHost(array);
 
     ASSERT_EQ(actual.size(), expected.size());
@@ -64,11 +68,11 @@ TEST(BatchNorm1DTest, InitializesParametersAndRunningStatistics) {
     EXPECT_EQ(norm.gamma().data().type(), f32);
     EXPECT_EQ(norm.beta().data().type(), f32);
 
-    expectValues(norm.gamma().data(), {1, 1, 1});
-    expectValues(norm.beta().data(), {0, 0, 0});
+    expectValues(norm.gamma(), {1, 1, 1});
+    expectValues(norm.beta(), {0, 0, 0});
 
-    EXPECT_EQ(norm.runningMean().dims(), af::dim4(1, 3));
-    EXPECT_EQ(norm.runningVar().dims(), af::dim4(1, 3));
+    EXPECT_EQ(norm.runningMean().shape(), af::dim4(1, 3));
+    EXPECT_EQ(norm.runningVar().shape(), af::dim4(1, 3));
 
     expectValues(norm.runningMean(), {0, 0, 0});
     expectValues(norm.runningVar(), {1, 1, 1});
@@ -86,8 +90,8 @@ TEST(BatchNorm1DTest, ExposesOnlyTrainableParameters) {
     EXPECT_TRUE(parameters[0].requires_grad());
     EXPECT_TRUE(parameters[1].requires_grad());
 
-    expectValues(parameters[0].data(), {1, 1, 1});
-    expectValues(parameters[1].data(), {0, 0, 0});
+    expectValues(parameters[0], {1, 1, 1});
+    expectValues(parameters[1], {0, 0, 0});
 }
 
 TEST(BatchNorm1DTest, RejectsInvalidInput) {
@@ -131,7 +135,7 @@ TEST(BatchNorm1DTest, NormalizesFeaturesIndependently) {
     const float a = 1.0 / std::sqrt(2.0 / 3.0 + 1e-5);
     const float b = 10.0 / std::sqrt(200.0 / 3.0 + 1e-5);
 
-    expectValues(output.data(), {-a, 0, a, -b, 0, b});
+    expectValues(output, {-a, 0, a, -b, 0, b});
 }
 
 TEST(BatchNorm1DTest, HandlesConstantFeatures) {
@@ -143,11 +147,11 @@ TEST(BatchNorm1DTest, HandlesConstantFeatures) {
 
     Tensor output = norm(input);
 
-    expectValues(output.data(), {0, 0, 0, 0, 0, 0}, 2e-4);
+    expectValues(output, {0, 0, 0, 0, 0, 0}, 2e-4);
 
     output.sum().backward();
 
-    expectValues(input.grad(), {0, 0, 0, 0, 0, 0});
+    expectValues(Tensor(input.grad()), {0, 0, 0, 0, 0, 0});
 }
 
 TEST(BatchNorm1DTest, AppliesAffineTransformation) {
@@ -166,7 +170,7 @@ TEST(BatchNorm1DTest, AppliesAffineTransformation) {
     const float a = 1.0 / std::sqrt(1.0 + 1e-5);
     const float b = 2.0 / std::sqrt(4.0 + 1e-5);
 
-    expectValues(norm(input).data(), {1 - 2 * a, 1 + 2 * a, -2 - 3 * b, -2 + 3 * b});
+    expectValues(norm(input), {1 - 2 * a, 1 + 2 * a, -2 - 3 * b, -2 + 3 * b});
 }
 
 TEST(BatchNorm1DTest, UpdatesRunningStatistics) {
@@ -229,8 +233,8 @@ TEST(BatchNorm1DTest, EvaluationUsesRunningStatistics) {
 
     EXPECT_EQ(output.shape(), af::dim4(1, 2));
 
-    expectValues(output.data(), {static_cast<float>(2.0 / std::sqrt(1.0 + 1e-5)),
-                                 static_cast<float>(20.0 / std::sqrt(100.0 + 1e-5))});
+    expectValues(output, {static_cast<float>(2.0 / std::sqrt(1.0 + 1e-5)),
+                          static_cast<float>(20.0 / std::sqrt(100.0 + 1e-5))});
 
     expectValues(norm.runningMean(), {2, 20});
     expectValues(norm.runningVar(), {1, 100});
@@ -246,7 +250,7 @@ TEST(BatchNorm1DTest, EvaluationBeforeTrainingUsesInitialStatistics) {
 
     const float scale = 1.0 / std::sqrt(1.0 + 1e-5);
 
-    expectValues(norm(input).data(), {2 * scale, 4 * scale});
+    expectValues(norm(input), {2 * scale, 4 * scale});
 }
 
 TEST(BatchNorm1DTest, EvaluationIsIndependentOfBatchComposition) {
@@ -283,8 +287,8 @@ TEST(BatchNorm1DTest, ComputesAffineParameterGradients) {
     const float a = 1.0 / std::sqrt(1.0 + 1e-5);
     const float b = 2.0 / std::sqrt(4.0 + 1e-5);
 
-    expectValues(norm.gamma().grad(), {2 * a, 4 * b});
-    expectValues(norm.beta().grad(), {4, 8});
+    expectValues(Tensor(norm.gamma().grad()), {2 * a, 4 * b});
+    expectValues(Tensor(norm.beta().grad()), {4, 8});
 }
 
 TEST(BatchNorm1DTest, ComputesInputGradients) {
@@ -326,7 +330,7 @@ TEST(BatchNorm1DTest, ComputesInputGradients) {
         expected.push_back(static_cast<float>(gradient));
     }
 
-    expectValues(input.grad(), expected);
+    expectValues(Tensor(input.grad()), expected);
 }
 
 TEST(BatchNorm1DTest, EvaluationSupportsBackward) {
@@ -341,9 +345,9 @@ TEST(BatchNorm1DTest, EvaluationSupportsBackward) {
 
     const float scale = 1.0 / std::sqrt(1.0 + 1e-5);
 
-    expectValues(input.grad(), {scale, scale});
-    expectValues(norm.gamma().grad(), {2 * scale, 4 * scale});
-    expectValues(norm.beta().grad(), {1, 1});
+    expectValues(Tensor(input.grad()), {scale, scale});
+    expectValues(Tensor(norm.gamma().grad()), {2 * scale, 4 * scale});
+    expectValues(Tensor(norm.beta().grad()), {1, 1});
 }
 
 TEST(BatchNorm1DTest, RespectsNoGradGuard) {
@@ -378,7 +382,7 @@ TEST(BatchNorm1DTest, NormalizesThreeDimensionalInput) {
     const float a = 1.0 / std::sqrt(5.0 + 1e-5);
     const float b = 1.0 / std::sqrt(500.0 + 1e-5);
 
-    expectValues(output.data(), {-3 * a, -a, -30 * b, -10 * b, a, 3 * a, 10 * b, 30 * b});
+    expectValues(output, {-3 * a, -a, -30 * b, -10 * b, a, 3 * a, 10 * b, 30 * b});
 
     expectValues(norm.runningMean(), {4, 40});
     expectValues(norm.runningVar(), {20.0f / 3.0f, 2000.0f / 3.0f}, 1e-4);
@@ -393,7 +397,7 @@ TEST(BatchNorm1DTest, SupportsSingletonBatchWithSequence) {
 
     const float scale = 2.0 / std::sqrt(8.0 / 3.0 + 1e-5);
 
-    expectValues(norm(input).data(), {-scale, 0, scale});
+    expectValues(norm(input), {-scale, 0, scale});
 }
 
 TEST(BatchNorm1DTest, EvaluatesThreeDimensionalInput) {
@@ -410,7 +414,7 @@ TEST(BatchNorm1DTest, EvaluatesThreeDimensionalInput) {
 
     const float scale = 1.0 / std::sqrt(20.0 / 3.0 + 1e-5);
 
-    expectValues(norm(input).data(), {-2 * scale, 0, 2 * scale});
+    expectValues(norm(input), {-2 * scale, 0, 2 * scale});
 
     expectValues(norm.runningMean(), {4});
     expectValues(norm.runningVar(), {20.0f / 3.0f});
@@ -438,7 +442,85 @@ TEST(BatchNorm1DTest, ComputesThreeDimensionalGradients) {
             inv_std * (weights[i] - 1.5 - centered * 14.0 / (4.0 * (5.0 + 1e-5)))));
     }
 
-    expectValues(input.grad(), expected);
-    expectValues(norm.gamma().grad(), {static_cast<float>(14.0 * inv_std)});
-    expectValues(norm.beta().grad(), {6});
+    expectValues(Tensor(input.grad()), expected);
+    expectValues(Tensor(norm.gamma().grad()), {static_cast<float>(14.0 * inv_std)});
+    expectValues(Tensor(norm.beta().grad()), {6});
+}
+
+TEST(BatchNorm1DTest, RegistersRunningStatisticsAsBuffers) {
+    BatchNorm1D norm(2);
+
+    auto buffers = norm.namedBuffers();
+    auto params = norm.namedParameters();
+
+    ASSERT_EQ(buffers.size(), 2u);
+    ASSERT_EQ(params.size(), 2u);
+
+    EXPECT_EQ(buffers[0].first, "running_mean");
+    EXPECT_EQ(buffers[1].first, "running_var");
+
+    EXPECT_EQ(params[0].first, "gamma");
+    EXPECT_EQ(params[1].first, "beta");
+
+    EXPECT_FALSE(buffers[0].second.requires_grad());
+    EXPECT_FALSE(buffers[1].second.requires_grad());
+
+    expectValues(buffers[0].second, {0, 0});
+    expectValues(buffers[1].second, {1, 1});
+}
+
+TEST(BatchNorm1DTest, RegisteredBuffersReflectTrainingUpdates) {
+    BatchNorm1D norm(2, 1e-5, 0.1);
+
+    auto buffers = norm.namedBuffers();
+
+    ASSERT_EQ(buffers.size(), 2u);
+
+    const float values[]{1, 2, 3, 10, 20, 30};
+    Tensor input(af::array(3, 2, values), true);
+
+    norm(input);
+
+    expectValues(buffers[0].second, {0.2f, 2.0f});
+    expectValues(buffers[1].second, {1.0f, 10.9f});
+
+    norm(input);
+
+    expectValues(buffers[0].second, {0.38f, 3.8f});
+    expectValues(buffers[1].second, {1.0f, 19.81f});
+
+    EXPECT_FALSE(buffers[0].second.requires_grad());
+    EXPECT_FALSE(buffers[1].second.requires_grad());
+
+    norm.eval();
+    norm(input);
+
+    expectValues(buffers[0].second, {0.38f, 3.8f});
+    expectValues(buffers[1].second, {1.0f, 19.81f});
+}
+
+TEST(BatchNorm1DTest, RestoringRegisteredBuffersAffectsEvaluation) {
+    BatchNorm1D norm(2);
+    norm.eval();
+
+    auto buffers = norm.namedBuffers();
+
+    ASSERT_EQ(buffers.size(), 2u);
+
+    const float means[]{2, 10};
+    const float variances[]{4, 16};
+
+    buffers[0].second.copyFrom(Tensor(af::array(1, 2, means)));
+    buffers[1].second.copyFrom(Tensor(af::array(1, 2, variances)));
+
+    const float values[]{6, 18};
+    Tensor input(af::array(1, 2, values));
+
+    const float a = 4.0 / std::sqrt(4.0 + 1e-5);
+    const float b = 8.0 / std::sqrt(16.0 + 1e-5);
+
+    expectValues(norm(input), {a, b});
+
+    expectValues(norm.runningMean(), {2, 10});
+    expectValues(norm.runningVar(), {4, 16});
 }

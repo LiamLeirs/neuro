@@ -69,8 +69,8 @@ TEST(BatchNorm2DTest, NormalizesChannelsIndependently) {
     }
 
     expectValues(output.data(), expected);
-    expectValues(norm.runningMean(), {4.5f, 45.0f});
-    expectValues(norm.runningVar(), {6.0f, 600.0f}, 1e-4);
+    expectValues(norm.runningMean().data(), {4.5f, 45.0f});
+    expectValues(norm.runningVar().data(), {6.0f, 600.0f}, 1e-4);
 }
 
 TEST(BatchNorm2DTest, SupportsNonSquareSpatialDimensions) {
@@ -137,8 +137,8 @@ TEST(BatchNorm2DTest, EvaluationUsesRunningStatistics) {
 
     expectValues(norm(input).data(), {-2 * scale, 0, 2 * scale});
 
-    expectValues(norm.runningMean(), {4});
-    expectValues(norm.runningVar(), {20.0f / 3.0f});
+    expectValues(norm.runningMean().data(), {4});
+    expectValues(norm.runningVar().data(), {20.0f / 3.0f});
 
     // Evaluation must also accept one value per channel.
     Tensor singleton(af::constant(4, 1, 1, 1, 1));
@@ -172,4 +172,28 @@ TEST(BatchNorm2DTest, ComputesInputAndParameterGradients) {
     expectValues(norm.gamma().grad(), {static_cast<float>(14.0 * inv_std)});
 
     expectValues(norm.beta().grad(), {6});
+}
+
+TEST(BatchNorm2DTest, RegistersRunningStatisticsAsBuffers) {
+    BatchNorm2D norm(2, 1e-5, 1.0);
+
+    auto buffers = norm.namedBuffers();
+
+    ASSERT_EQ(buffers.size(), 2u);
+    EXPECT_EQ(norm.parameters().size(), 2u);
+
+    EXPECT_EQ(buffers[0].first, "running_mean");
+    EXPECT_EQ(buffers[1].first, "running_var");
+
+    EXPECT_FALSE(buffers[0].second.requires_grad());
+    EXPECT_FALSE(buffers[1].second.requires_grad());
+
+    const float values[]{1, 3, 10, 30, 5, 7, 50, 70};
+
+    Tensor input(af::array(2, 2, 2, 1, values), true);
+
+    norm(input);
+
+    expectValues(buffers[0].second.data(), {4, 40});
+    expectValues(buffers[1].second.data(), {20.0f / 3.0f, 2000.0f / 3.0f}, 1e-4);
 }

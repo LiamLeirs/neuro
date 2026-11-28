@@ -1,5 +1,7 @@
 #include "neuro/nn/Module.hpp"
 
+#include <stdexcept>
+
 namespace neuro::nn {
 
 Module* Module::registerModule(std::string name, std::unique_ptr<Module> module) {
@@ -39,5 +41,22 @@ void Module::validateRegistrationName(const std::string& name) const {
             throw std::invalid_argument("Name already present in modules");
         }
     }
+    for (const auto& b : buffers_) {
+        if (b.name == name) {
+            throw std::invalid_argument("Name already present in buffers");
+        }
+    }
+}
+
+Tensor Module::registerBuffer(std::string name, Tensor buffer) {
+    if (buffer.data().elements() == 0) {
+        throw std::invalid_argument("Buffer is empty");
+    }
+    if (buffer.requires_grad()) {
+        throw std::invalid_argument("Buffers cannot require gradients");
+    }
+    validateRegistrationName(name);
+    buffers_.push_back({std::move(name), std::move(buffer)});
+    return buffers_.back().tensor;
 }
 } // namespace neuro::nn
