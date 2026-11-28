@@ -2,11 +2,14 @@
 
 #include "neuro/Tensor.hpp"
 
+#include <map>
 #include <memory>
 #include <string>
 #include <vector>
 
 namespace neuro::nn {
+
+using StateDict = std::map<std::string, Tensor>;
 
 class Module {
 public:
@@ -15,18 +18,7 @@ public:
         return forward(input);
     };
 
-    std::vector<Tensor> parameters() const {
-        std::vector<Tensor> params = {};
-        for (const auto& param : parameters_) {
-            params.push_back(param.tensor);
-        }
-        for (const auto& child : modules_) {
-            auto child_params = child.module->parameters();
-            params.insert(params.end(), child_params.begin(), child_params.end());
-        }
-
-        return params;
-    }
+    std::vector<Tensor> parameters() const;
 
     std::vector<std::pair<std::string, Tensor>> namedParameters() const {
         std::vector<std::pair<std::string, Tensor>> result;
@@ -40,16 +32,25 @@ public:
         return result;
     }
 
+    StateDict stateDict() const;
+
+    /// Restores registered parameters and buffers from a compatible state.
+    /// Must not be called while a pending backward pass depends on these tensors.
+    void loadStateDict(const StateDict& state);
+
     virtual ~Module() = default;
+
     virtual void train(bool mode = true) {
         training_ = mode;
         for (auto& child : modules_) {
             child.module->train(mode);
         }
     };
+
     void eval() {
         train(false);
     };
+
     bool isTraining() const noexcept {
         return training_;
     };
@@ -94,18 +95,11 @@ private:
 
     void collectNamedTensors(const std::vector<NamedTensor> Module::* registry,
                              const std::string& prefix,
-                             std::vector<std::pair<std::string, Tensor>>& result) const {
-        const auto& tensors = this->*registry;
-        for (const auto& named_tensor : tensors) {
-            result.emplace_back(prefix + named_tensor.name, named_tensor.tensor);
-        }
-
-        for (const auto& child : modules_) {
-            child.module->collectNamedTensors(registry, prefix + child.name + ".", result);
-        }
-    };
+                             std::vector<std::pair<std::string, Tensor>>& result) const;
 
     void validateRegistrationName(const std::string& name) const;
+
+    void validateStateDict(const StateDict& state) const;
 
     bool training_ = true;
     std::vector<NamedModule> modules_;

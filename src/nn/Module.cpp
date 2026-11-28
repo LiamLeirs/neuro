@@ -48,6 +48,32 @@ void Module::validateRegistrationName(const std::string& name) const {
     }
 }
 
+std::vector<Tensor> Module::parameters() const {
+    std::vector<Tensor> params = {};
+    for (const auto& param : parameters_) {
+        params.push_back(param.tensor);
+    }
+    for (const auto& child : modules_) {
+        auto child_params = child.module->parameters();
+        params.insert(params.end(), child_params.begin(), child_params.end());
+    }
+
+    return params;
+}
+
+void Module::collectNamedTensors(const std::vector<NamedTensor> Module::* registry,
+                                 const std::string& prefix,
+                                 std::vector<std::pair<std::string, Tensor>>& result) const {
+    const auto& tensors = this->*registry;
+    for (const auto& named_tensor : tensors) {
+        result.emplace_back(prefix + named_tensor.name, named_tensor.tensor);
+    }
+
+    for (const auto& child : modules_) {
+        child.module->collectNamedTensors(registry, prefix + child.name + ".", result);
+    }
+};
+
 Tensor Module::registerBuffer(std::string name, Tensor buffer) {
     if (buffer.data().elements() == 0) {
         throw std::invalid_argument("Buffer is empty");
@@ -59,4 +85,66 @@ Tensor Module::registerBuffer(std::string name, Tensor buffer) {
     buffers_.push_back({std::move(name), std::move(buffer)});
     return buffers_.back().tensor;
 }
+
+StateDict Module::stateDict() const {
+    StateDict state_dict;
+
+    for (const auto& [name, tensor] : namedParameters()) {
+        state_dict.emplace(name, Tensor(tensor.data().copy()));
+    }
+
+    for (const auto& [name, tensor] : namedBuffers()) {
+        state_dict.emplace(name, Tensor(tensor.data().copy()));
+    }
+
+    return state_dict;
+}
+
+void Module::validateStateDict(const StateDict& state) const {
+    auto params = namedParameters();
+    auto buffers = namedBuffers();
+
+    StateDict expected;
+    expected.insert(params.begin(), params.end());
+    expected.insert(buffers.begin(), buffers.end());
+
+    for (const auto& [name, tensor] : expected) {
+        auto it = state.find(name);
+
+        if (it == state.end()) {
+            throw std::invalid_argument("Missing state key: " + name);
+        }
+
+        const Tensor& source = it->second;
+
+        if (source.data().elements() == 0) {
+            throw std::invalid_argument("Empty state tensor: " + name);
+        }
+
+        if (source.shape() != tensor.shape()) {
+            throw std::invalid_argument("State shape mismatch: " + name);
+        }
+
+        if (source.data().type() != tensor.data().type()) {
+            throw std::invalid_argument("State dtype mismatch: " + name);
+        }
+    }
+
+    for (const auto& [name, tensor] : state) {
+        if (!expected.contains(name)) {
+            throw std::invalid_argument("Unexpected state key: " + name);
+        }
+    }
+}
+
+void Module::loadStateDict(const StateDict& state) {
+    validateStateDict(state);
+    for (auto& [name, tensor] : namedParameters()) {
+        tensor.copyFrom(state.at(name));
+    }
+    for (auto& [name, tensor] : namedBuffers()) {
+        tensor.copyFrom(state.at(name));
+    }
+}
+
 } // namespace neuro::nn

@@ -1,9 +1,13 @@
+#include "neuro/GradMode.hpp"
 #include "neuro/nn/BatchNorm1D.hpp"
 #include "neuro/nn/BatchNorm2D.hpp"
 #include "neuro/nn/Linear.hpp"
 #include "neuro/nn/Module.hpp"
 #include "neuro/nn/Sequential.hpp"
 
+#include <af/algorithm.h>
+#include <af/arith.h>
+#include <af/data.h>
 #include <gtest/gtest.h>
 #include <memory>
 #include <stdexcept>
@@ -811,4 +815,283 @@ TEST(ModuleTest, DiscoversBatchNormBuffersInNestedSequential) {
         EXPECT_FALSE(buffer.requires_grad());
         EXPECT_EQ(buffer.shape(), af::dim4(1, 4));
     }
+}
+
+TEST(ModuleTest, StateDictReturnsEmptyForStatelessModule) {
+    TestModule module;
+
+    EXPECT_TRUE(module.stateDict().empty());
+}
+
+TEST(ModuleTest, StateDictIncludesParametersAndBuffers) {
+    TestModule root;
+
+    root.registerParameter("weight", Tensor({1.0f}, true));
+    root.registerBuffer("mean", Tensor({2.0f}));
+
+    auto* child = root.registerModule<TestModule>("child");
+
+    child->registerParameter("weight", Tensor({3.0f}, true));
+    child->registerBuffer("mean", Tensor({4.0f}));
+
+    auto state = root.stateDict();
+
+    ASSERT_EQ(state.size(), 4u);
+
+    EXPECT_FLOAT_EQ(state.at("weight").data().scalar<float>(), 1.0f);
+    EXPECT_FLOAT_EQ(state.at("mean").data().scalar<float>(), 2.0f);
+    EXPECT_FLOAT_EQ(state.at("child.weight").data().scalar<float>(), 3.0f);
+    EXPECT_FLOAT_EQ(state.at("child.mean").data().scalar<float>(), 4.0f);
+}
+
+TEST(ModuleTest, StateDictIsIndependentOfModelState) {
+    TestModule module;
+
+    Tensor weight = module.registerParameter("weight", Tensor({1.0f}, true));
+
+    Tensor buffer = module.registerBuffer("mean", Tensor({2.0f}));
+
+    auto state = module.stateDict();
+
+    weight.copyFrom(Tensor({3.0f}));
+    buffer.copyFrom(Tensor({4.0f}));
+
+    EXPECT_FLOAT_EQ(state.at("weight").data().scalar<float>(), 1.0f);
+    EXPECT_FLOAT_EQ(state.at("mean").data().scalar<float>(), 2.0f);
+
+    state.at("weight").copyFrom(Tensor({5.0f}));
+    state.at("mean").copyFrom(Tensor({6.0f}));
+
+    EXPECT_FLOAT_EQ(weight.data().scalar<float>(), 3.0f);
+    EXPECT_FLOAT_EQ(buffer.data().scalar<float>(), 4.0f);
+}
+
+TEST(ModuleTest, StateDictPreservesShapeAndDtype) {
+    TestModule module;
+
+    module.registerParameter("weight", Tensor(af::constant(2, af::dim4(3, 4), f64), true));
+
+    module.registerBuffer("indices", Tensor(af::constant(3, af::dim4(2, 5), s32)));
+
+    auto state = module.stateDict();
+
+    EXPECT_EQ(state.at("weight").shape(), af::dim4(3, 4));
+    EXPECT_EQ(state.at("weight").data().type(), f64);
+
+    EXPECT_EQ(state.at("indices").shape(), af::dim4(2, 5));
+    EXPECT_EQ(state.at("indices").data().type(), s32);
+}
+
+TEST(ModuleTest, StateDictDoesNotPreserveGradients) {
+    ParameterModule module(2.0f);
+
+    Tensor input({3.0f});
+    module(input).sum().backward();
+
+    auto params = module.parameters();
+
+    ASSERT_EQ(params.size(), 1u);
+    EXPECT_TRUE(params[0].requires_grad());
+    EXPECT_FLOAT_EQ(params[0].grad().scalar<float>(), 3.0f);
+
+    auto state = module.stateDict();
+
+    const auto& weight = state.at("weight");
+
+    EXPECT_FALSE(weight.requires_grad());
+    EXPECT_FLOAT_EQ(weight.grad().scalar<float>(), 0.0f);
+    EXPECT_FLOAT_EQ(weight.data().scalar<float>(), 2.0f);
+}
+
+TEST(ModuleTest, StateDictSnapshotsBatchNormStatistics) {
+    BatchNorm1D norm(1, 1e-5, 1.0);
+
+    auto initial_state = norm.stateDict();
+
+    Tensor input({1.0f, 3.0f, 5.0f});
+    norm(input);
+
+    auto trained_state = norm.stateDict();
+
+    ASSERT_EQ(initial_state.size(), 4u);
+    ASSERT_EQ(trained_state.size(), 4u);
+
+    EXPECT_FLOAT_EQ(initial_state.at("running_mean").data().scalar<float>(), 0.0f);
+    EXPECT_FLOAT_EQ(initial_state.at("running_var").data().scalar<float>(), 1.0f);
+
+    EXPECT_FLOAT_EQ(trained_state.at("running_mean").data().scalar<float>(), 3.0f);
+    EXPECT_FLOAT_EQ(trained_state.at("running_var").data().scalar<float>(), 4.0f);
+
+    for (const auto& [name, tensor] : trained_state) {
+        EXPECT_FALSE(tensor.requires_grad());
+    }
+}
+
+TEST(ModuleTest, LoadStateDictRestoresParametersAndBuffers) {
+    TestModule root;
+
+    auto weight = root.registerParameter("weight", Tensor({1.0f}, true));
+    auto mean = root.registerBuffer("mean", Tensor({2.0f}));
+
+    auto* child = root.registerModule<TestModule>("child");
+
+    auto child_weight = child->registerParameter("weight", Tensor({3.0f}, true));
+    auto child_mean = child->registerBuffer("mean", Tensor({4.0f}));
+
+    auto state = root.stateDict();
+
+    weight.copyFrom(Tensor({10.0f}));
+    mean.copyFrom(Tensor({20.0f}));
+    child_weight.copyFrom(Tensor({30.0f}));
+    child_mean.copyFrom(Tensor({40.0f}));
+
+    root.loadStateDict(state);
+
+    EXPECT_FLOAT_EQ(weight.data().scalar<float>(), 1.0f);
+    EXPECT_FLOAT_EQ(mean.data().scalar<float>(), 2.0f);
+    EXPECT_FLOAT_EQ(child_weight.data().scalar<float>(), 3.0f);
+    EXPECT_FLOAT_EQ(child_mean.data().scalar<float>(), 4.0f);
+}
+
+TEST(ModuleTest, LoadStateDictPreservesParameterIdentityAndGradients) {
+    ParameterModule module(2.0f);
+
+    auto weight = module.parameters().at(0);
+
+    module(Tensor({3.0f})).sum().backward();
+
+    StateDict state{{"weight", Tensor({5.0f})}};
+
+    module.loadStateDict(state);
+
+    EXPECT_TRUE(weight.requires_grad());
+    EXPECT_FLOAT_EQ(weight.data().scalar<float>(), 5.0f);
+    EXPECT_FLOAT_EQ(weight.grad().scalar<float>(), 3.0f);
+
+    EXPECT_FLOAT_EQ(module(Tensor({3.0f})).data().scalar<float>(), 15.0f);
+}
+
+TEST(ModuleTest, LoadStateDictDoesNotShareDataWithSource) {
+    TestModule module;
+
+    auto weight = module.registerParameter("weight", Tensor({1.0f}, true));
+
+    StateDict state{{"weight", Tensor({2.0f})}};
+
+    module.loadStateDict(state);
+
+    state.at("weight").copyFrom(Tensor({3.0f}));
+
+    EXPECT_FLOAT_EQ(weight.data().scalar<float>(), 2.0f);
+
+    weight.copyFrom(Tensor({4.0f}));
+
+    EXPECT_FLOAT_EQ(state.at("weight").data().scalar<float>(), 3.0f);
+}
+
+TEST(ModuleTest, LoadStateDictAcceptsEmptyStateForStatelessModule) {
+    TestModule module;
+
+    EXPECT_NO_THROW(module.loadStateDict(StateDict{}));
+}
+
+TEST(ModuleTest, LoadStateDictRejectsInvalidStateWithoutMutation) {
+    TestModule module;
+
+    auto weight = module.registerParameter("weight", Tensor({1.0f}, true));
+
+    auto bias = module.registerParameter("bias", Tensor({2.0f}, true));
+
+    auto expectRejected = [&](const StateDict& state) {
+        EXPECT_THROW(module.loadStateDict(state), std::invalid_argument);
+
+        EXPECT_FLOAT_EQ(weight.data().scalar<float>(), 1.0f);
+        EXPECT_FLOAT_EQ(bias.data().scalar<float>(), 2.0f);
+    };
+
+    {
+        SCOPED_TRACE("Missing key");
+
+        auto state = module.stateDict();
+        state.at("bias") = Tensor({20.0f});
+        state.erase("weight");
+
+        expectRejected(state);
+    }
+
+    {
+        SCOPED_TRACE("Unexpected key");
+
+        auto state = module.stateDict();
+        state.at("bias") = Tensor({20.0f});
+        state.emplace("unexpected", Tensor({3.0f}));
+
+        expectRejected(state);
+    }
+
+    {
+        SCOPED_TRACE("Empty tensor");
+
+        auto state = module.stateDict();
+        state.at("bias") = Tensor({20.0f});
+        state.at("weight") = Tensor();
+
+        expectRejected(state);
+    }
+
+    {
+        SCOPED_TRACE("Shape mismatch");
+
+        auto state = module.stateDict();
+        state.at("bias") = Tensor({20.0f});
+        state.at("weight") = Tensor({3.0f, 4.0f});
+
+        expectRejected(state);
+    }
+
+    {
+        SCOPED_TRACE("Dtype mismatch");
+
+        auto state = module.stateDict();
+        state.at("bias") = Tensor({20.0f});
+        state.at("weight") = Tensor(af::constant(3, 1, f64));
+
+        expectRejected(state);
+    }
+}
+
+TEST(ModuleTest, LoadStateDictRestoresBatchNormPredictions) {
+    BatchNorm1D norm(1, 1e-5, 1.0);
+
+    NoGradGuard guard;
+
+    norm.train();
+    norm(Tensor({1.0f, 3.0f, 5.0f}));
+
+    norm.eval();
+
+    Tensor input({2.0f, 4.0f, 6.0f});
+    Tensor expected = norm(input);
+
+    auto state = norm.stateDict();
+
+    norm.train();
+    norm(Tensor({10.0f, 20.0f, 30.0f}));
+
+    norm.gamma().copyFrom(Tensor({2.0f}));
+    norm.beta().copyFrom(Tensor({5.0f}));
+
+    norm.eval();
+
+    Tensor modified = norm(input);
+
+    EXPECT_GT(af::max<float>(af::abs(modified.data() - expected.data())), 0.1f);
+
+    norm.loadStateDict(state);
+
+    Tensor restored = norm(input);
+
+    EXPECT_LT(af::max<float>(af::abs(restored.data() - expected.data())), 1e-5f);
+
+    EXPECT_FALSE(norm.isTraining());
 }
