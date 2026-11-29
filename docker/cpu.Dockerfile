@@ -22,6 +22,8 @@ RUN git clone \
     https://github.com/arrayfire/arrayfire.git
 
 RUN cmake -S arrayfire -B arrayfire/build -G Ninja \
+    -DCMAKE_CXX_FLAGS="-w" \
+    -DCMAKE_C_FLAGS="-w" \
     -DCMAKE_BUILD_TYPE=Release \
     -DCMAKE_INSTALL_PREFIX=/opt/arrayfire \
     -DAF_BUILD_CPU=ON \
