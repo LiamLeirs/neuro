@@ -47,8 +47,8 @@ jobs:
           tags: ghcr.io/liamleirs/neuro-ci-cpu:af3.10.0-v1
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-    
-    cuda-image:
+
+  cuda-image:
     name: Build CUDA Dependency Image
     if: inputs.backend == 'cuda' || inputs.backend == 'both'
     runs-on: ubuntu-latest
