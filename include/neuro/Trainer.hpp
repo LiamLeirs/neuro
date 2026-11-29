@@ -50,7 +50,8 @@ public:
 
     void clearScheduler() noexcept;
 
-    void setEarlyStopping(EarlyStopping& early_stopping, std::string monitor = "val_loss");
+    void setEarlyStopping(EarlyStopping& early_stopping, std::string monitor = "val_loss",
+                          bool restore_best_weights = false);
 
     void clearEarlyStopping() noexcept;
 
@@ -60,6 +61,8 @@ private:
     LossFunction criterion_;
     TrainerConfig config_;
     std::map<std::string, std::unique_ptr<metrics::Metric>> metrics_;
+    bool restore_best_weights_ = false;
+    std::optional<nn::StateDict> best_state_;
 
     void resetMetrics();
 

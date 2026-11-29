@@ -21,25 +21,27 @@ public:
         }
     }
 
-    void step(double metric) {
+    bool step(double metric) {
         if (!std::isfinite(metric)) {
             throw std::invalid_argument("Metric must be finite");
         }
 
         if (stopped_) {
-            return;
+            return false;
         }
 
         if (isBetter(metric)) {
             best_ = metric;
             bad_epochs_ = 0;
-        } else {
-            bad_epochs_ += 1;
-
-            if (bad_epochs_ >= patience_) {
-                stopped_ = true;
-            }
+            return true;
         }
+
+        bad_epochs_ += 1;
+
+        if (bad_epochs_ >= patience_) {
+            stopped_ = true;
+        }
+        return false;
     }
 
     bool shouldStop() const noexcept {

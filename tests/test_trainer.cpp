@@ -4,9 +4,10 @@
 #include "neuro/Trainer.hpp"
 #include "neuro/data/DataLoader.hpp"
 #include "neuro/data/TensorDataset.hpp"
-#include "neuro/metrics/Accuracy.hpp"
 #include "neuro/metrics/Metric.hpp"
+#include "neuro/nn/BatchNorm1D.hpp"
 #include "neuro/nn/Linear.hpp"
+#include "neuro/nn/Sequential.hpp"
 #include "neuro/nn/loss/MSELoss.hpp"
 #include "neuro/optim/ReduceLROnPlateau.hpp"
 #include "neuro/optim/SGD.hpp"
@@ -22,6 +23,22 @@
 using namespace neuro;
 
 namespace {
+
+class MutableMetric : public metrics::Metric {
+public:
+    explicit MutableMetric(const double& value) : value_(value) {}
+
+    void update(const Tensor&, const Tensor&) override {}
+
+    double compute() const override {
+        return value_;
+    }
+
+    void reset() override {}
+
+private:
+    const double& value_;
+};
 
 // Counts the number of samples processed.
 // Useful for verifying metric lifecycle management.
@@ -1073,4 +1090,208 @@ TEST_F(TrainerTest, EarlyStoppingRequiresValidationLoader) {
     trainer.setEarlyStopping(stopping);
 
     EXPECT_THROW(trainer.fit(loader, 5), std::invalid_argument);
+}
+
+TEST_F(TrainerTest, EarlyStoppingRestoresBestParameters) {
+    trainer.addMetric<ConfigurableMetric>("score", 1.0);
+
+    EarlyStopping stopping(PlateauMode::Min, 2);
+    trainer.setEarlyStopping(stopping, "score", true);
+
+    ASSERT_EQ(trainer.fit(loader, 1).size(), 1u);
+
+    const auto best = snapshotParameters();
+
+    auto history = trainer.fit(loader, 10);
+
+    ASSERT_EQ(history.size(), 2u);
+    EXPECT_TRUE(stopping.shouldStop());
+    EXPECT_EQ(snapshotParameters(), best);
+}
+
+TEST_F(TrainerTest, EarlyStoppingRetainsFinalParametersByDefault) {
+    trainer.addMetric<ConfigurableMetric>("score", 1.0);
+
+    EarlyStopping stopping(PlateauMode::Min, 2);
+    trainer.setEarlyStopping(stopping, "score");
+
+    trainer.fit(loader, 1);
+
+    const auto best = snapshotParameters();
+
+    auto history = trainer.fit(loader, 10);
+
+    ASSERT_EQ(history.size(), 2u);
+    EXPECT_TRUE(stopping.shouldStop());
+    EXPECT_NE(snapshotParameters(), best);
+}
+
+TEST_F(TrainerTest, EarlyStoppingDoesNotRestoreBeforeStopping) {
+    trainer.addMetric<ConfigurableMetric>("score", 1.0);
+
+    EarlyStopping stopping(PlateauMode::Min, 3);
+    trainer.setEarlyStopping(stopping, "score", true);
+
+    trainer.fit(loader, 1);
+
+    const auto best = snapshotParameters();
+
+    trainer.fit(loader, 1);
+
+    EXPECT_FALSE(stopping.shouldStop());
+    EXPECT_NE(snapshotParameters(), best);
+
+    trainer.fit(loader, 2);
+
+    EXPECT_TRUE(stopping.shouldStop());
+    EXPECT_EQ(snapshotParameters(), best);
+}
+
+TEST_F(TrainerTest, EarlyStoppingReplacesBestSnapshotOnImprovement) {
+    double score = 1.0;
+
+    trainer.addMetric<MutableMetric>("score", score);
+
+    EarlyStopping stopping(PlateauMode::Min, 2);
+    trainer.setEarlyStopping(stopping, "val_score", true);
+
+    trainer.fit(loader, loader, 1);
+
+    const auto first_best = snapshotParameters();
+
+    score = 0.5;
+    trainer.fit(loader, loader, 1);
+
+    const auto second_best = snapshotParameters();
+
+    ASSERT_NE(first_best, second_best);
+
+    score = 0.8;
+    auto history = trainer.fit(loader, loader, 10);
+
+    ASSERT_EQ(history.size(), 2u);
+    EXPECT_TRUE(stopping.shouldStop());
+    EXPECT_EQ(snapshotParameters(), second_best);
+}
+
+TEST_F(TrainerTest, EarlyStoppingSafelyHandlesMissingSnapshot) {
+    trainer.addMetric<ConfigurableMetric>("score", 1.0);
+
+    EarlyStopping stopping(PlateauMode::Min, 1);
+
+    // Establish a best metric before attaching to the trainer.
+    stopping.step(0.5);
+
+    trainer.setEarlyStopping(stopping, "score", true);
+
+    const auto before = snapshotParameters();
+
+    auto history = trainer.fit(loader, 10);
+
+    ASSERT_EQ(history.size(), 1u);
+    EXPECT_TRUE(stopping.shouldStop());
+    EXPECT_NE(snapshotParameters(), before);
+}
+
+TEST_F(TrainerTest, ClearingEarlyStoppingDiscardsBestSnapshot) {
+    trainer.addMetric<ConfigurableMetric>("score", 1.0);
+
+    EarlyStopping stopping(PlateauMode::Min, 1);
+    trainer.setEarlyStopping(stopping, "score", true);
+
+    trainer.fit(loader, 1);
+
+    const auto old_best = snapshotParameters();
+
+    trainer.clearEarlyStopping();
+    trainer.fit(loader, 1);
+
+    ASSERT_NE(snapshotParameters(), old_best);
+
+    trainer.setEarlyStopping(stopping, "score", true);
+
+    auto history = trainer.fit(loader, 10);
+
+    ASSERT_EQ(history.size(), 1u);
+    EXPECT_TRUE(stopping.shouldStop());
+    EXPECT_NE(snapshotParameters(), old_best);
+}
+
+TEST_F(TrainerTest, ReconfiguringEarlyStoppingDiscardsBestSnapshot) {
+    trainer.addMetric<ConfigurableMetric>("score", 1.0);
+
+    EarlyStopping stopping(PlateauMode::Min, 1);
+    trainer.setEarlyStopping(stopping, "score", true);
+
+    trainer.fit(loader, 1);
+
+    const auto old_best = snapshotParameters();
+
+    trainer.setEarlyStopping(stopping, "score", true);
+
+    auto history = trainer.fit(loader, 10);
+
+    ASSERT_EQ(history.size(), 1u);
+    EXPECT_TRUE(stopping.shouldStop());
+    EXPECT_NE(snapshotParameters(), old_best);
+}
+
+TEST_F(TrainerTest, EarlyStoppingRestoresParametersAndBuffers) {
+    nn::Sequential network(nn::Linear(1, 4), nn::BatchNorm1D(4), nn::Linear(4, 1));
+
+    DataLoader batch_loader(dataset, 5, false);
+
+    SGD optimizer(network.parameters(), 0.01);
+
+    Trainer local_trainer(network, optimizer, criterion, {.verbose = false});
+
+    local_trainer.addMetric<ConfigurableMetric>("score", 1.0);
+
+    EarlyStopping stopping(PlateauMode::Min, 2);
+    local_trainer.setEarlyStopping(stopping, "score", true);
+
+    local_trainer.fit(batch_loader, 1);
+
+    const auto best = network.stateDict();
+
+    ASSERT_FALSE(network.namedBuffers().empty());
+
+    local_trainer.fit(batch_loader, 1);
+
+    const auto intermediate = network.stateDict();
+
+    bool buffers_changed = false;
+
+    for (const auto& [name, buffer] : network.namedBuffers()) {
+        std::vector<float> expected(buffer.data().elements());
+        std::vector<float> actual(buffer.data().elements());
+
+        best.at(name).data().host(expected.data());
+        intermediate.at(name).data().host(actual.data());
+
+        buffers_changed |= expected != actual;
+    }
+
+    ASSERT_TRUE(buffers_changed);
+
+    auto history = local_trainer.fit(batch_loader, 10);
+
+    ASSERT_EQ(history.size(), 1u);
+    EXPECT_TRUE(stopping.shouldStop());
+
+    const auto restored = network.stateDict();
+
+    ASSERT_EQ(restored.size(), best.size());
+
+    for (const auto& [name, tensor] : best) {
+        SCOPED_TRACE(name);
+
+        std::vector<float> expected(tensor.data().elements());
+        std::vector<float> actual(tensor.data().elements());
+
+        tensor.data().host(expected.data());
+        restored.at(name).data().host(actual.data());
+
+        EXPECT_EQ(actual, expected);
+    }
 }

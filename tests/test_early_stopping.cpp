@@ -144,3 +144,22 @@ TEST(EarlyStoppingTest, RejectsNonFiniteMetricsWithoutChangingState) {
     stopping.step(1.1);
     EXPECT_TRUE(stopping.shouldStop());
 }
+
+TEST(EarlyStoppingTest, StepReportsImprovement) {
+    EarlyStopping stopping(PlateauMode::Min, 2, 0.125);
+
+    EXPECT_TRUE(stopping.step(1.0));
+    EXPECT_FALSE(stopping.step(0.9375));
+    EXPECT_TRUE(stopping.step(0.75));
+
+    EXPECT_FALSE(stopping.step(0.8));
+    EXPECT_FALSE(stopping.step(0.9));
+
+    ASSERT_TRUE(stopping.shouldStop());
+
+    EXPECT_FALSE(stopping.step(0.1));
+
+    stopping.reset();
+
+    EXPECT_TRUE(stopping.step(2.0));
+}

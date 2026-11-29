@@ -63,7 +63,10 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
         }
 
         if (early_stopping_) {
-            early_stopping_->step(results.at(early_stopping_monitor_));
+            const bool improved = early_stopping_->step(results.at(early_stopping_monitor_));
+            if (improved && restore_best_weights_) {
+                best_state_ = model_.stateDict();
+            }
         }
 
         if (config_.verbose) {
@@ -78,6 +81,12 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
         if (early_stopping_ && early_stopping_->shouldStop()) {
             if (config_.verbose) {
                 std::cout << "Early stopping triggered\n";
+            }
+            if (restore_best_weights_ && best_state_) {
+                model_.loadStateDict(*best_state_);
+                if (config_.verbose) {
+                    std::cout << "Restored best model weights\n";
+                }
             }
             break;
         }
@@ -198,17 +207,28 @@ void Trainer::setScheduler(ReduceLROnPlateau& scheduler, std::string monitor) {
     scheduler_ = nullptr;
 }
 
-void Trainer::setEarlyStopping(EarlyStopping& early_stopping, std::string monitor) {
+/// Configures early stopping using the specified monitored metric.
+/// When restore_best_weights is enabled, the best observed model
+/// parameters and buffers are restored when early stopping triggers.
+/// Optimizer and scheduler states are not restored.
+/// Restoration requires a snapshot captured by this trainer.
+/// Use a fresh EarlyStopping instance when enabling restoration.
+void Trainer::setEarlyStopping(EarlyStopping& early_stopping, std::string monitor,
+                               bool restore_best_weights) {
     if (monitor.empty()) {
         throw std::invalid_argument("Monitor metric is empty");
     }
     early_stopping_ = &early_stopping;
     early_stopping_monitor_ = std::move(monitor);
+    restore_best_weights_ = restore_best_weights;
+    best_state_.reset();
 }
 
 void Trainer::clearEarlyStopping() noexcept {
     early_stopping_ = nullptr;
     early_stopping_monitor_.clear();
+    restore_best_weights_ = false;
+    best_state_.reset();
 }
 
 void Trainer::clearScheduler() noexcept {
