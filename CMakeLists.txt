@@ -62,6 +62,7 @@ add_library(neuro
     src/data/transforms/RandomHorizontalFlip.cpp
     src/data/transforms/RandomCrop.cpp
     src/nn/Module.cpp
+    src/Serialization.cpp
 )
 
 add_library(Neuro::Neuro ALIAS neuro)

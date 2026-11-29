@@ -49,6 +49,7 @@ add_executable(neuro_tests
     test_reduce_lr_on_plateau.cpp
     test_early_stopping.cpp
     test_module.cpp
+    test_serialization.cpp
 )
 
 target_link_libraries(neuro_tests
