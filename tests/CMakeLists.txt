@@ -52,6 +52,7 @@ add_executable(neuro_tests
     test_serialization.cpp
     test_model_checkpoint.cpp
     test_optimizer_state.cpp
+    test_scheduler_state.cpp
 )
 
 target_precompile_headers(neuro_tests PRIVATE
