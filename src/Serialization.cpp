@@ -12,6 +12,7 @@
 #include <filesystem>
 #include <fstream>
 #include <limits>
+#include <map>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -29,6 +30,11 @@ namespace {
 
 constexpr std::string_view MAGIC = "NEURO";
 constexpr std::uint32_t FORMAT_VERSION = 1;
+constexpr std::string_view CHECKPOINT_MAGIC = "NEUROC";
+constexpr std::uint32_t CHECKPOINT_VERSION = 1;
+
+static_assert(sizeof(double) == sizeof(std::uint64_t));
+static_assert(std::numeric_limits<double>::is_iec559);
 
 enum class SerializedDtype : std::uint32_t {
     Float32 = 1,
@@ -327,6 +333,165 @@ nn::StateDict readTensorMap(std::istream& stream) {
     return state;
 }
 
+void writeString(std::ostream& stream, const std::string& value) {
+    if (value.empty() || !std::in_range<std::uint32_t>(value.size()) ||
+        !std::in_range<std::streamsize>(value.size())) {
+        throw std::invalid_argument("Invalid state string length");
+    }
+    writeBinary<std::uint32_t>(stream, value.size());
+    stream.write(value.data(), value.size());
+    if (!stream)
+        throw std::runtime_error("Failed to write state string");
+}
+
+std::string readString(std::istream& stream) {
+    const auto size = readBinary<std::uint32_t>(stream);
+    if (size == 0 || !std::in_range<std::size_t>(size) || !std::in_range<std::streamsize>(size)) {
+        throw std::runtime_error("Invalid state string length");
+    }
+    validateRemainingBytes(stream, size);
+    std::string value(size, '\0');
+    stream.read(value.data(), value.size());
+    if (!stream)
+        throw std::runtime_error("Failed to read state string");
+    return value;
+}
+
+template <typename T>
+void writeValueMap(std::ostream& stream, const std::map<std::string, T>& values) {
+    writeBinary<std::uint64_t>(stream, values.size());
+    for (const auto& [key, value] : values) {
+        writeString(stream, key);
+        if constexpr (std::same_as<T, double>) {
+            writeBinary<std::uint64_t>(stream, std::bit_cast<std::uint64_t>(value));
+        } else {
+            static_assert(std::same_as<T, std::uint64_t>);
+            writeBinary<std::uint64_t>(stream, value);
+        }
+    }
+}
+
+template <typename T> std::map<std::string, T> readValueMap(std::istream& stream) {
+    const auto count = readBinary<std::uint64_t>(stream);
+    std::map<std::string, T> values;
+    for (std::uint64_t i = 0; i < count; ++i) {
+        auto key = readString(stream);
+        const auto bits = readBinary<std::uint64_t>(stream);
+        T value;
+        if constexpr (std::same_as<T, double>) {
+            value = std::bit_cast<double>(bits);
+        } else {
+            static_assert(std::same_as<T, std::uint64_t>);
+            value = bits;
+        }
+        if (!values.emplace(std::move(key), value).second) {
+            throw std::runtime_error("Duplicate state key");
+        }
+    }
+    return values;
+}
+
+void validateShape(const af::dim4& shape) {
+    std::uint64_t elements = 1;
+    for (int i = 0; i < 4; ++i) {
+        if (shape[i] <= 0 || !std::in_range<std::uint64_t>(shape[i])) {
+            throw std::runtime_error("Invalid parameter dimension");
+        }
+        const auto dim = static_cast<std::uint64_t>(shape[i]);
+        if (elements > std::numeric_limits<std::uint64_t>::max() / dim) {
+            throw std::runtime_error("Parameter element count overflow");
+        }
+        elements *= dim;
+    }
+    if (!std::in_range<dim_t>(elements)) {
+        throw std::runtime_error("Parameter element count exceeds limit");
+    }
+}
+
+void writeParameterSpecs(std::ostream& stream, const std::vector<ParameterSpec>& specs) {
+    writeBinary<std::uint64_t>(stream, specs.size());
+    for (const auto& spec : specs) {
+        validateShape(spec.shape);
+        writeBinary<std::uint32_t>(stream, static_cast<std::uint32_t>(encodeDtype(spec.type)));
+        for (int i = 0; i < 4; ++i) {
+            writeBinary<std::uint64_t>(stream, spec.shape[i]);
+        }
+    }
+}
+
+std::vector<ParameterSpec> readParameterSpecs(std::istream& stream) {
+    const auto count = readBinary<std::uint64_t>(stream);
+    constexpr std::uint64_t record_size = 4 + 4 * 8;
+    if (count > std::numeric_limits<std::uint64_t>::max() / record_size) {
+        throw std::runtime_error("Parameter specification count overflow");
+    }
+    validateRemainingBytes(stream, count * record_size);
+    std::vector<ParameterSpec> specs;
+    if (count > specs.max_size())
+        throw std::runtime_error("Too many parameter specifications");
+    for (std::uint64_t i = 0; i < count; ++i) {
+        const auto dtype =
+            decodeDtype(static_cast<SerializedDtype>(readBinary<std::uint32_t>(stream)));
+        af::dim4 shape;
+        for (int d = 0; d < 4; ++d) {
+            const auto dim = readBinary<std::uint64_t>(stream);
+            if (dim == 0 || !std::in_range<dim_t>(dim)) {
+                throw std::runtime_error("Invalid parameter dimension");
+            }
+            shape[d] = static_cast<dim_t>(dim);
+        }
+        validateShape(shape);
+        specs.push_back(ParameterSpec{shape, dtype});
+    }
+    return specs;
+}
+
+template <typename State> void writeCommonState(std::ostream& stream, const State& state) {
+    writeString(stream, state.type);
+    writeValueMap(stream, state.scalars);
+    writeValueMap(stream, state.integers);
+}
+
+template <typename State> State readCommonState(std::istream& stream) {
+    State state;
+    state.type = readString(stream);
+    state.scalars = readValueMap<double>(stream);
+    state.integers = readValueMap<std::uint64_t>(stream);
+    return state;
+}
+
+void writeOptimizerState(std::ostream& stream, const OptimizerState& state) {
+    writeCommonState(stream, state);
+    writeParameterSpecs(stream, state.parameters);
+    writeTensorMap(stream, state.tensors);
+}
+
+OptimizerState readOptimizerState(std::istream& stream) {
+    auto state = readCommonState<OptimizerState>(stream);
+    state.parameters = readParameterSpecs(stream);
+    state.tensors = readTensorMap(stream);
+    return state;
+}
+
+void writeCheckpointFile(const TrainingCheckpoint& checkpoint, const std::filesystem::path& path) {
+    if (std::endian::native != std::endian::little) {
+        throw std::runtime_error("Neuro requires little-endian");
+    }
+    std::ofstream stream(path, std::ios::binary);
+    if (!stream)
+        throw std::runtime_error("Failed to open checkpoint file: " + path.string());
+    writeHeader(stream, CHECKPOINT_MAGIC, CHECKPOINT_VERSION);
+    writeBinary<std::uint64_t>(stream, checkpoint.epoch);
+    writeTensorMap(stream, checkpoint.model);
+    writeOptimizerState(stream, checkpoint.optimizer);
+    writeBinary<std::uint8_t>(stream, checkpoint.scheduler ? 1 : 0);
+    if (checkpoint.scheduler)
+        writeCommonState(stream, *checkpoint.scheduler);
+    stream.close();
+    if (!stream)
+        throw std::runtime_error("Failed to finalize checkpoint file: " + path.string());
+}
+
 void validateEndOfFile(std::istream& stream) {
     if (stream.peek() != std::char_traits<char>::eof()) {
         throw std::runtime_error("Unexpected trailing data");
@@ -415,6 +580,31 @@ nn::StateDict load(const std::filesystem::path& path) {
     validateEndOfFile(stream);
 
     return state;
+}
+
+void saveCheckpoint(const TrainingCheckpoint& checkpoint, const std::filesystem::path& path) {
+    atomicSave(path, [&](const auto& temporary) { writeCheckpointFile(checkpoint, temporary); });
+}
+
+TrainingCheckpoint loadCheckpoint(const std::filesystem::path& path) {
+    if (std::endian::native != std::endian::little) {
+        throw std::runtime_error("Neuro requires little-endian");
+    }
+    std::ifstream stream(path, std::ios::binary);
+    if (!stream)
+        throw std::runtime_error("Failed to open checkpoint file: " + path.string());
+    readHeader(stream, CHECKPOINT_MAGIC, CHECKPOINT_VERSION);
+    TrainingCheckpoint checkpoint;
+    checkpoint.epoch = readBinary<std::uint64_t>(stream);
+    checkpoint.model = readTensorMap(stream);
+    checkpoint.optimizer = readOptimizerState(stream);
+    const auto has_scheduler = readBinary<std::uint8_t>(stream);
+    if (has_scheduler > 1)
+        throw std::runtime_error("Invalid scheduler presence flag");
+    if (has_scheduler)
+        checkpoint.scheduler = readCommonState<SchedulerState>(stream);
+    validateEndOfFile(stream);
+    return checkpoint;
 }
 
 } // namespace neuro
