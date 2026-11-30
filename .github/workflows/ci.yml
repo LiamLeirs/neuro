@@ -6,45 +6,105 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   cuda-build:
     name: Linux CUDA Build
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    container:
+      image: ghcr.io/liamleirs/neuro-ci-cuda:af3.10.0-v1
+
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build Neuro (CUDA)
-        uses: docker/build-push-action@v6
+      - name: Restore compiler cache
+        uses: actions/cache@v4
         with:
-          context: .
-          file: Dockerfile
-          push: false
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          path: .ccache
+          key: ccache-cuda-v1-${{ github.sha }}
+          restore-keys: |
+            ccache-cuda-v1-
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DNEURO_BACKEND=CUDA \
+            -DNEURO_BUILD_EXAMPLES=ON \
+            -DNEURO_BUILD_TESTS=ON \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_EXE_LINKER_FLAGS="-Wl,-rpath-link,/usr/local/cuda/targets/x86_64-linux/lib/stubs"
+
+      - name: Build
+        run: cmake --build build --parallel 2
+
+      - name: Compiler cache statistics
+        if: always()
+        run: ccache --show-stats
 
   cpu-tests:
     name: Linux CPU Tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
+    container:
+      image: ghcr.io/liamleirs/neuro-ci-cpu:af3.10.0-v1
+
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 500M
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-
-      - name: Build and test Neuro (CPU)
-        uses: docker/build-push-action@v6
+      - name: Restore compiler cache
+        uses: actions/cache@v4
         with:
-          context: .
-          file: Dockerfile.cpu
-          push: false
-          cache-from: type=gha,scope=cpu
-          cache-to: type=gha,scope=cpu,mode=max
+          path: .ccache
+          key: ccache-cpu-v1-${{ github.sha }}
+          restore-keys: |
+            ccache-cpu-v1-
+
+      - name: Restore datasets
+        uses: actions/cache@v4
+        with:
+          path: |
+            data/mnist
+            data/cifar10
+          key: neuro-datasets-v1
+
+      - name: Download datasets
+        run: bash scripts/download_datasets.sh
+
+      - name: Configure
+        run: |
+          cmake -S . -B build -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DNEURO_BACKEND=CPU \
+            -DNEURO_BUILD_EXAMPLES=ON \
+            -DNEURO_BUILD_TESTS=ON \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+
+      - name: Build
+        run: cmake --build build --parallel 2
+
+      - name: Test
+        run: ctest --test-dir build --output-on-failure --no-tests=error
+
+      - name: Compiler cache statistics
+        if: always()
+        run: ccache --show-stats
