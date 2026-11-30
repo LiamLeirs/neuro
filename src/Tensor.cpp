@@ -1,6 +1,7 @@
 #include "neuro/Tensor.hpp"
 
 #include "neuro/GradMode.hpp"
+#include "neuro/detail/Broadcast.hpp"
 
 #include <af/algorithm.h>
 #include <af/arith.h>
@@ -9,7 +10,6 @@
 #include <af/data.h>
 #include <af/defines.h>
 #include <af/dim4.hpp>
-#include <af/gfor.h>
 #include <af/image.h>
 #include <af/index.h>
 #include <af/ml.h>
@@ -18,7 +18,6 @@
 #include <af/signal.h>
 #include <af/statistics.h>
 #include <af/util.h>
-#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <initializer_list>
@@ -139,7 +138,7 @@ Tensor Tensor::operator+(const Tensor& other) const {
     auto left = impl_;
     auto right = other.impl_;
 
-    return makeResult(af::batchFunc(left->data_, right->data_, af::operator+), {left, right},
+    return makeResult(detail::broadcast(left->data_, right->data_, af::operator+), {left, right},
                       [left, right](const af::array& grad) {
                           if (left->requires_grad_)
                               left->grad_ += sumToShape(grad, left->grad_.dims());
@@ -153,7 +152,7 @@ Tensor Tensor::operator-(const Tensor& other) const {
     auto left = impl_;
     auto right = other.impl_;
 
-    return makeResult(af::batchFunc(left->data_, right->data_, af::operator-), {left, right},
+    return makeResult(detail::broadcast(left->data_, right->data_, af::operator-), {left, right},
                       [left, right](const af::array& grad) {
                           if (left->requires_grad_)
                               left->grad_ += sumToShape(grad, left->grad_.dims());
@@ -167,16 +166,16 @@ Tensor Tensor::operator*(const Tensor& other) const {
     auto left = impl_;
     auto right = other.impl_;
 
-    return makeResult(af::batchFunc(left->data_, right->data_, af::operator*), {left, right},
+    return makeResult(detail::broadcast(left->data_, right->data_, af::operator*), {left, right},
                       [left, right](const af::array& grad) {
                           if (left->requires_grad_)
                               left->grad_ +=
-                                  sumToShape(af::batchFunc(grad, right->data_, af::operator*),
+                                  sumToShape(detail::broadcast(grad, right->data_, af::operator*),
                                              left->data_.dims());
 
                           if (right->requires_grad_)
                               right->grad_ +=
-                                  sumToShape(af::batchFunc(left->data_, grad, af::operator*),
+                                  sumToShape(detail::broadcast(left->data_, grad, af::operator*),
                                              right->data_.dims());
                       });
 }
@@ -186,17 +185,17 @@ Tensor Tensor::operator/(const Tensor& other) const {
     auto right = other.impl_;
 
     return makeResult(
-        af::batchFunc(left->data_, right->data_, af::operator/), {left, right},
+        detail::broadcast(left->data_, right->data_, af::operator/), {left, right},
         [left, right](const af::array& grad) {
             if (left->requires_grad_)
-                left->grad_ += sumToShape(af::batchFunc(grad, right->data_, af::operator/),
+                left->grad_ += sumToShape(detail::broadcast(grad, right->data_, af::operator/),
                                           left->data_.dims());
 
             if (right->requires_grad_)
                 right->grad_ -= sumToShape(
-                    af::batchFunc(af::batchFunc(grad, left->data_, af::operator*),
-                                  af::batchFunc(right->data_, right->data_, af::operator*),
-                                  af::operator/),
+                    detail::broadcast(detail::broadcast(grad, left->data_, af::operator*),
+                                      detail::broadcast(right->data_, right->data_, af::operator*),
+                                      af::operator/),
                     right->data_.dims());
         });
 }
@@ -466,18 +465,18 @@ Tensor Tensor::cropBatch(const Tensor& offsets_y, const Tensor& offsets_x, int h
     const af::array y = af::range(af::dim4(1, 1, height, 1), 2, s64);
     const af::array x = af::range(af::dim4(1, 1, 1, width), 3, s64);
 
-    const af::array shifted_y = af::batchFunc(y, offsets_y.data().as(s64), af::operator+);
-    const af::array shifted_x = af::batchFunc(x, offsets_x.data().as(s64), af::operator+);
+    const af::array shifted_y = detail::broadcast(y, offsets_y.data().as(s64), af::operator+);
+    const af::array shifted_x = detail::broadcast(x, offsets_x.data().as(s64), af::operator+);
 
     const dim_t stride_c = dims[0];
     const dim_t stride_y = dims[0] * dims[1];
     const dim_t stride_x = dims[0] * dims[1] * dims[2];
 
-    const af::array nc = af::batchFunc(n, c * stride_c, af::operator+);
+    const af::array nc = detail::broadcast(n, c * stride_c, af::operator+);
 
-    const af::array ncy = af::batchFunc(nc, shifted_y * stride_y, af::operator+);
+    const af::array ncy = detail::broadcast(nc, shifted_y * stride_y, af::operator+);
 
-    const af::array indices = af::batchFunc(ncy, shifted_x * stride_x, af::operator+);
+    const af::array indices = detail::broadcast(ncy, shifted_x * stride_x, af::operator+);
 
     const af::dim4 output_shape(dims[0], dims[1], height, width);
 

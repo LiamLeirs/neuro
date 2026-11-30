@@ -232,3 +232,17 @@ TEST(BroadcastingValidation, OneOperandRequiresGrad) {
 
     expectArrayNear(b.grad(), af::dim4(1), {0});
 }
+
+TEST(BroadcastingValidation, RecoversAfterIncompatibleShapes) {
+    Tensor a(af::constant(1.0f, 2, 3));
+    Tensor b(af::constant(2.0f, 4, 5));
+
+    EXPECT_THROW(a + b, af::exception);
+
+    Tensor c(af::constant(2.0f, 1, 3));
+
+    EXPECT_NO_THROW({
+        auto result = a + c;
+        EXPECT_FLOAT_EQ(result.data().scalar<float>(), 3.0f);
+    });
+}
