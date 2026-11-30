@@ -1,7 +1,8 @@
+#pragma once
+
 #include "neuro/nn/Module.hpp"
 
 #include <filesystem>
-#pragma once
 
 namespace neuro {
 

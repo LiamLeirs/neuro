@@ -6,12 +6,18 @@
 #include <array>
 #include <bit>
 #include <concepts>
+#include <cstddef>
 #include <cstdint>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <limits>
 #include <stdexcept>
+#include <string>
+#include <string_view>
+#include <system_error>
 #include <utility>
+#include <vector>
 
 #ifdef __linux__
 #include <unistd.h>
@@ -274,6 +280,63 @@ void writeTensor(std::ostream& stream, const std::string& name, const Tensor& te
     }
 }
 
+void writeHeader(std::ostream& stream, std::string_view magic, std::uint32_t version) {
+    stream.write(magic.data(), magic.size());
+    writeBinary<std::uint32_t>(stream, version);
+}
+
+void readHeader(std::istream& stream, std::string_view expected_magic,
+                std::uint32_t expected_version) {
+    std::string magic(expected_magic.size(), '\0');
+    stream.read(magic.data(), magic.size());
+
+    if (!stream || magic != expected_magic) {
+        throw std::runtime_error("Invalid state file magic");
+    }
+
+    const auto version = readBinary<std::uint32_t>(stream);
+
+    if (version != expected_version) {
+        throw std::runtime_error("Unsupported state file version");
+    }
+}
+
+void writeTensorMap(std::ostream& stream, const nn::StateDict& state) {
+    writeBinary<std::uint64_t>(stream, state.size());
+
+    for (const auto& [name, tensor] : state) {
+        writeTensor(stream, name, tensor);
+    }
+}
+
+nn::StateDict readTensorMap(std::istream& stream) {
+    const auto tensor_count = readBinary<std::uint64_t>(stream);
+
+    nn::StateDict state;
+
+    for (std::uint64_t i = 0; i < tensor_count; ++i) {
+        auto [name, tensor] = readTensor(stream);
+
+        auto [it, inserted] = state.emplace(std::move(name), std::move(tensor));
+
+        if (!inserted) {
+            throw std::runtime_error("Duplicate tensor name: " + it->first);
+        }
+    }
+
+    return state;
+}
+
+void validateEndOfFile(std::istream& stream) {
+    if (stream.peek() != std::char_traits<char>::eof()) {
+        throw std::runtime_error("Unexpected trailing data");
+    }
+
+    if (stream.bad() || !stream.eof()) {
+        throw std::runtime_error("Failed to read state file");
+    }
+}
+
 void writeStateFile(const nn::StateDict& state, const std::filesystem::path& path) {
     if (std::endian::native != std::endian::little) {
         throw std::runtime_error("Neuro requires little-endian");
@@ -285,13 +348,8 @@ void writeStateFile(const nn::StateDict& state, const std::filesystem::path& pat
         throw std::runtime_error("Failed to open state file: " + path.string());
     }
 
-    stream.write(MAGIC.data(), MAGIC.size());
-    writeBinary<std::uint32_t>(stream, FORMAT_VERSION);
-    writeBinary<std::uint64_t>(stream, state.size());
-
-    for (const auto& [name, tensor] : state) {
-        writeTensor(stream, name, tensor);
-    }
+    writeHeader(stream, MAGIC, FORMAT_VERSION);
+    writeTensorMap(stream, state);
 
     stream.close();
 
@@ -322,19 +380,23 @@ std::filesystem::path createTemporaryFile(const std::filesystem::path& destinati
 #endif
 }
 
-} // namespace
-
-void save(const nn::StateDict& state, const std::filesystem::path& path) {
+template <typename Writer> void atomicSave(const std::filesystem::path& path, Writer&& writer) {
     const auto temporary = createTemporaryFile(path);
 
     try {
-        writeStateFile(state, temporary);
+        std::forward<Writer>(writer)(temporary);
         std::filesystem::rename(temporary, path);
     } catch (...) {
         std::error_code ec;
         std::filesystem::remove(temporary, ec);
         throw;
     }
+}
+
+} // namespace
+
+void save(const nn::StateDict& state, const std::filesystem::path& path) {
+    atomicSave(path, [&](const auto& temporary) { writeStateFile(state, temporary); });
 }
 
 nn::StateDict load(const std::filesystem::path& path) {
@@ -348,40 +410,9 @@ nn::StateDict load(const std::filesystem::path& path) {
         throw std::runtime_error("Failed to open state file: " + path.string());
     }
 
-    std::string magic(MAGIC.size(), '\0');
-    stream.read(magic.data(), magic.size());
-
-    if (!stream || magic != MAGIC) {
-        throw std::runtime_error("Invalid state file magic");
-    }
-
-    const auto version = readBinary<std::uint32_t>(stream);
-
-    if (version != FORMAT_VERSION) {
-        throw std::runtime_error("Unsupported state file version");
-    }
-
-    const auto tensor_count = readBinary<std::uint64_t>(stream);
-
-    nn::StateDict state;
-
-    for (std::uint64_t i = 0; i < tensor_count; ++i) {
-        auto [name, tensor] = readTensor(stream);
-
-        auto [it, inserted] = state.emplace(std::move(name), std::move(tensor));
-
-        if (!inserted) {
-            throw std::runtime_error("Duplicate tensor name: " + it->first);
-        }
-    }
-
-    if (stream.peek() != std::char_traits<char>::eof()) {
-        throw std::runtime_error("Unexpected trailing data");
-    }
-
-    if (stream.bad() || !stream.eof()) {
-        throw std::runtime_error("Failed to read state file");
-    }
+    readHeader(stream, MAGIC, FORMAT_VERSION);
+    auto state = readTensorMap(stream);
+    validateEndOfFile(stream);
 
     return state;
 }
