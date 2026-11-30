@@ -14,6 +14,14 @@ public:
     explicit DummyOptimizer(double lr) : Optimizer({}, lr) {}
 
     void step() override {}
+
+    OptimizerState stateDict() const override {
+        throw std::logic_error("DummyOptimizer does not support state snapshots");
+    }
+
+    void loadStateDict(const OptimizerState&) override {
+        throw std::logic_error("DummyOptimizer does not support state restoration");
+    }
 };
 
 constexpr double kInf = std::numeric_limits<double>::infinity();

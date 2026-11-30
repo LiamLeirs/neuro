@@ -1,7 +1,9 @@
 #pragma once
 #include "neuro/Tensor.hpp"
+#include "neuro/optim/OptimizerState.hpp"
 
 #include <cmath>
+#include <cstddef>
 #include <stdexcept>
 #include <vector>
 
@@ -31,7 +33,32 @@ public:
         lr_ = lr;
     }
 
+    virtual OptimizerState stateDict() const = 0;
+
+    virtual void loadStateDict(const OptimizerState& state) = 0;
+
 protected:
+    std::vector<ParameterSpec> parameterSpecs() const {
+        std::vector<ParameterSpec> specs;
+        specs.reserve(parameters_.size());
+        for (const auto& param : parameters_) {
+            specs.emplace_back(param.shape(), param.data().type());
+        }
+        return specs;
+    }
+
+    void validateParameterSpecs(const std::vector<ParameterSpec>& specs) const {
+        if (specs.size() != parameters_.size()) {
+            throw std::invalid_argument("Specs don't match");
+        }
+        for (std::size_t i = 0; i < specs.size(); i++) {
+            const auto& spec = specs[i];
+            if (spec.shape != parameters_[i].shape() || spec.type != parameters_[i].data().type()) {
+                throw std::invalid_argument("Specs don't match");
+            }
+        }
+    }
+
     af::array& data(Tensor& param) {
         return param.impl_->data_;
     }
