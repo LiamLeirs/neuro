@@ -64,6 +64,7 @@ add_library(neuro
     src/nn/Module.cpp
     src/Serialization.cpp
     src/models/blocks/ResidualBlock.cpp
+    src/nn/Summary.cpp
 )
 
 add_library(Neuro::Neuro ALIAS neuro)

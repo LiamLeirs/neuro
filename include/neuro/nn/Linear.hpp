@@ -13,6 +13,10 @@ public:
     Tensor weight();
     Tensor bias();
 
+    std::string typeName() const override {
+        return "Linear";
+    }
+
 private:
     Tensor weight_;
     Tensor bias_;

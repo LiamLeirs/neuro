@@ -31,6 +31,10 @@ public:
         return input.maxpool2d(window_size_, stride_, padding_);
     }
 
+    std::string typeName() const override {
+        return "MaxPool2D";
+    }
+
 private:
     int window_size_;
     int stride_;

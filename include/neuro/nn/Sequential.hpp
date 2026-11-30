@@ -22,6 +22,10 @@ public:
     Sequential(Modules&&... modules) {
         (add(std::make_unique<std::decay_t<Modules>>(std::forward<Modules>(modules))), ...);
     };
+
+    std::string typeName() const override {
+        return "Sequential";
+    }
 };
 
 } // namespace neuro::nn

@@ -20,6 +20,10 @@ public:
         return isTraining() ? input.dropout(p_) : input;
     }
 
+    std::string typeName() const override {
+        return "Dropout";
+    }
+
 private:
     double p_;
 };

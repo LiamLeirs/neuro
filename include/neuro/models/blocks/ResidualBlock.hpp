@@ -11,6 +11,10 @@ public:
 
     Tensor forward(const Tensor& input) const override;
 
+    std::string typeName() const override {
+        return "ResidualBlock";
+    }
+
 private:
     Module* conv1_ = nullptr;
     Module* bn1_ = nullptr;

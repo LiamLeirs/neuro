@@ -12,9 +12,14 @@ public:
         if (!std::isfinite(negativeSlope))
             throw std::invalid_argument("Negative slope must be finite");
     };
+
     Tensor forward(const Tensor& input) const override {
         return input.leakyRelu(negativeSlope_);
     };
+
+    std::string typeName() const override {
+        return "LeakyReLU";
+    }
 
 private:
     float negativeSlope_;

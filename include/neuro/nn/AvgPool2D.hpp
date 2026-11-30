@@ -32,6 +32,10 @@ public:
         return input.avgpool2d(window_size_, stride_, padding_, count_include_pad_);
     }
 
+    std::string typeName() const override {
+        return "AvgPool2D";
+    }
+
 private:
     int window_size_;
     int stride_;

@@ -8,6 +8,10 @@ public:
     Tensor forward(const Tensor& input) const override {
         return input.relu();
     };
+
+    std::string typeName() const override {
+        return "ReLU";
+    }
 };
 
 } // namespace neuro::nn

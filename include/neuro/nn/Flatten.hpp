@@ -10,6 +10,10 @@ public:
     Tensor forward(const Tensor& input) const override {
         return input.flatten();
     }
+
+    std::string typeName() const override {
+        return "Flatten";
+    }
 };
 
 } // namespace neuro::nn

@@ -8,6 +8,10 @@ public:
     Tensor forward(const Tensor& input) const override {
         return input.sigmoid();
     }
+
+    std::string typeName() const override {
+        return "Sigmoid";
+    }
 };
 
 } // namespace neuro::nn

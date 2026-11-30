@@ -15,6 +15,10 @@ public:
         return input.logSoftmax(dim_);
     }
 
+    std::string typeName() const override {
+        return "LogSoftmax";
+    }
+
 private:
     int dim_;
 };

@@ -16,6 +16,10 @@ public:
     Tensor weights();
     Tensor bias();
 
+    std::string typeName() const override {
+        return "Conv2D";
+    }
+
 private:
     int in_channels_;
     int out_channels_;

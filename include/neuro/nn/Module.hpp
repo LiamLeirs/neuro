@@ -21,16 +21,31 @@ public:
 
     std::vector<Tensor> parameters() const;
 
-    std::vector<std::pair<std::string, Tensor>> namedParameters() const {
+    std::vector<std::pair<std::string, Tensor>> namedParameters(bool recurse = true) const {
         std::vector<std::pair<std::string, Tensor>> result;
-        collectNamedTensors(&Module::parameters_, "", result);
+        collectNamedTensors(&Module::parameters_, "", result, recurse);
         return result;
     }
 
-    std::vector<std::pair<std::string, Tensor>> namedBuffers() const {
+    std::vector<std::pair<std::string, Tensor>> namedBuffers(bool recurse = true) const {
         std::vector<std::pair<std::string, Tensor>> result;
-        collectNamedTensors(&Module::buffers_, "", result);
+        collectNamedTensors(&Module::buffers_, "", result, recurse);
         return result;
+    }
+
+    std::vector<std::pair<std::string, const Module*>> namedChildren() const {
+        std::vector<std::pair<std::string, const Module*>> result;
+        result.reserve(modules_.size());
+
+        for (const auto& child : modules_) {
+            result.emplace_back(child.name, child.module.get());
+        }
+
+        return result;
+    }
+
+    virtual std::string typeName() const {
+        return "Module";
     }
 
     StateDict stateDict() const;
@@ -96,7 +111,8 @@ private:
 
     void collectNamedTensors(const std::vector<NamedTensor> Module::* registry,
                              const std::string& prefix,
-                             std::vector<std::pair<std::string, Tensor>>& result) const;
+                             std::vector<std::pair<std::string, Tensor>>& result,
+                             bool recurse) const;
 
     void validateRegistrationName(const std::string& name) const;
 

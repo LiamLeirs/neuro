@@ -63,14 +63,19 @@ std::vector<Tensor> Module::parameters() const {
 
 void Module::collectNamedTensors(const std::vector<NamedTensor> Module::* registry,
                                  const std::string& prefix,
-                                 std::vector<std::pair<std::string, Tensor>>& result) const {
+                                 std::vector<std::pair<std::string, Tensor>>& result,
+                                 bool recurse) const {
     const auto& tensors = this->*registry;
     for (const auto& named_tensor : tensors) {
         result.emplace_back(prefix + named_tensor.name, named_tensor.tensor);
     }
 
+    if (!recurse) {
+        return;
+    }
+
     for (const auto& child : modules_) {
-        child.module->collectNamedTensors(registry, prefix + child.name + ".", result);
+        child.module->collectNamedTensors(registry, prefix + child.name + ".", result, true);
     }
 };
 
