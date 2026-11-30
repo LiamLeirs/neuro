@@ -50,6 +50,16 @@ add_executable(neuro_tests
     test_early_stopping.cpp
     test_module.cpp
     test_serialization.cpp
+    test_model_checkpoint.cpp
+)
+
+target_precompile_headers(neuro_tests PRIVATE
+    <gtest/gtest.h>
+    <arrayfire.h>
+)
+
+target_compile_options(neuro_tests PRIVATE
+    $<$<CONFIG:Release>:-O0>
 )
 
 target_link_libraries(neuro_tests

@@ -22,13 +22,16 @@ jobs:
     container:
       image: ghcr.io/liamleirs/neuro-ci-cuda:af3.10.0-v1
 
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 500M
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Configure compiler cache
+        run: |
+          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros" >> "$GITHUB_ENV"
 
       - name: Restore compiler cache
         uses: actions/cache@v4
@@ -63,13 +66,16 @@ jobs:
     container:
       image: ghcr.io/liamleirs/neuro-ci-cpu:af3.10.0-v1
 
-    env:
-      CCACHE_DIR: ${{ github.workspace }}/.ccache
-      CCACHE_MAXSIZE: 500M
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Configure compiler cache
+        run: |
+          echo "CCACHE_DIR=$PWD/.ccache" >> "$GITHUB_ENV"
+          echo "CCACHE_BASEDIR=$PWD" >> "$GITHUB_ENV"
+          echo "CCACHE_MAXSIZE=1G" >> "$GITHUB_ENV"
+          echo "CCACHE_SLOPPINESS=pch_defines,time_macros" >> "$GITHUB_ENV"
 
       - name: Restore compiler cache
         uses: actions/cache@v4
@@ -89,10 +95,11 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
 
       - name: Build
-        run: cmake --build build --parallel 2
+        run: cmake --build build --parallel "$(nproc)"
 
       - name: Test
-        run: ctest --test-dir build --output-on-failure --no-tests=error
+        working-directory: build/tests
+        run: ./neuro_tests --gtest_brief=1
 
       - name: Compiler cache statistics
         if: always()
