@@ -56,9 +56,14 @@ RUN apt-get update && apt-get install -y \
     liblapacke-dev \
     libfftw3-dev \
     libfreeimage-dev \
+    libspdlog-dev \
     && rm -rf /var/lib/apt/lists/*
 
 COPY --from=arrayfire-build /opt/arrayfire /opt/arrayfire
+
+RUN ldconfig && \
+    ldd /opt/arrayfire/lib/libafcpu.so | tee /tmp/dependencies.txt && \
+    ! grep -q "not found" /tmp/dependencies.txt
 
 ENV CMAKE_PREFIX_PATH=/opt/arrayfire
 
