@@ -7,9 +7,15 @@
 #include <bit>
 #include <concepts>
 #include <cstdint>
+#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <stdexcept>
 #include <utility>
+
+#ifdef __linux__
+#include <unistd.h>
+#endif
 
 namespace neuro {
 
@@ -268,9 +274,7 @@ void writeTensor(std::ostream& stream, const std::string& name, const Tensor& te
     }
 }
 
-} // namespace
-
-void save(const nn::StateDict& state, const std::filesystem::path& path) {
+void writeStateFile(const nn::StateDict& state, const std::filesystem::path& path) {
     if (std::endian::native != std::endian::little) {
         throw std::runtime_error("Neuro requires little-endian");
     }
@@ -293,6 +297,43 @@ void save(const nn::StateDict& state, const std::filesystem::path& path) {
 
     if (!stream) {
         throw std::runtime_error("Failed to finalize state file: " + path.string());
+    }
+}
+
+std::filesystem::path createTemporaryFile(const std::filesystem::path& destination) {
+#ifdef __linux__
+    std::string path = destination.string() + ".tmp.XXXXXX";
+
+    int fd = mkstemp(path.data());
+
+    if (fd == -1) {
+        throw std::runtime_error("Failed to create temporary file");
+    }
+
+    if (close(fd) == -1) {
+        std::error_code ec;
+        std::filesystem::remove(path, ec);
+        throw std::runtime_error("Failed to close temporary file");
+    }
+
+    return path;
+#else
+    throw std::runtime_error("Atomic saving is only supported on Linux");
+#endif
+}
+
+} // namespace
+
+void save(const nn::StateDict& state, const std::filesystem::path& path) {
+    const auto temporary = createTemporaryFile(path);
+
+    try {
+        writeStateFile(state, temporary);
+        std::filesystem::rename(temporary, path);
+    } catch (...) {
+        std::error_code ec;
+        std::filesystem::remove(temporary, ec);
+        throw;
     }
 }
 

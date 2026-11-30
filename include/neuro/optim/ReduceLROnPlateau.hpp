@@ -1,6 +1,7 @@
 #pragma once
 
 #include "neuro/optim/Optimizer.hpp"
+#include "neuro/training/EarlyStopping.hpp"
 #include "neuro/training/PlateauMode.hpp"
 
 #include <cmath>
@@ -44,7 +45,7 @@ public:
             throw std::invalid_argument("Metric must be finite");
         }
         last_epoch_ += 1;
-        if (isBetter(metric)) {
+        if (detail::isMetricBetter(metric, best_, mode_, threshold_)) {
             best_ = metric;
             bad_epochs_ = 0;
         } else {
@@ -77,17 +78,6 @@ private:
     std::optional<double> best_;
     std::size_t bad_epochs_ = 0;
     std::size_t last_epoch_ = 0;
-
-    bool isBetter(double metric) const {
-        if (!best_) {
-            return true;
-        }
-
-        if (mode_ == PlateauMode::Min) {
-            return metric < *best_ - threshold_;
-        }
-        return metric > *best_ + threshold_;
-    }
 };
 
 } // namespace neuro

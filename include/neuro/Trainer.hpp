@@ -8,6 +8,7 @@
 #include "neuro/optim/Optimizer.hpp"
 #include "neuro/optim/ReduceLROnPlateau.hpp"
 #include "neuro/training/EarlyStopping.hpp"
+#include "neuro/training/ModelCheckpoint.hpp"
 
 #include <cstddef>
 #include <functional>
@@ -55,6 +56,10 @@ public:
 
     void clearEarlyStopping() noexcept;
 
+    void setCheckpoint(ModelCheckpoint& checkpoint, std::string monitor = "val_loss");
+
+    void clearCheckpoint() noexcept;
+
 private:
     nn::Module& model_;
     Optimizer& optim_;
@@ -86,6 +91,10 @@ private:
     EarlyStopping* early_stopping_ = nullptr;
 
     std::string early_stopping_monitor_;
+
+    ModelCheckpoint* model_checkpoint_ = nullptr;
+
+    std::string checkpoint_monitor_;
 };
 
 } // namespace neuro

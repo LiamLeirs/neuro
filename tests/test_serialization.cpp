@@ -329,3 +329,51 @@ TEST_F(SerializationTest, RestoresModelPredictions) {
 
     EXPECT_LT(af::max<float>(af::abs(actual.data() - expected.data())), 1e-6f);
 }
+
+TEST_F(SerializationTest, FailedSavePreservesExistingFile) {
+    saveSample();
+    const auto original = readFile();
+
+    StateDict invalid{{"bias", Tensor({5.0f})}, {"weight", Tensor()}};
+
+    EXPECT_THROW(save(invalid, path), std::invalid_argument);
+
+    EXPECT_EQ(readFile(), original);
+    EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory),
+                            std::filesystem::directory_iterator{}),
+              1);
+}
+
+TEST_F(SerializationTest, FailedInitialSaveLeavesNoFiles) {
+    StateDict invalid{{"bias", Tensor({5.0f})}, {"weight", Tensor()}};
+
+    EXPECT_THROW(save(invalid, path), std::invalid_argument);
+
+    EXPECT_FALSE(std::filesystem::exists(path));
+    EXPECT_TRUE(std::filesystem::is_empty(directory));
+}
+
+TEST_F(SerializationTest, FailedRenameRemovesTemporaryFile) {
+    std::filesystem::create_directory(path);
+
+    EXPECT_THROW(save(StateDict{{"weight", Tensor({1.0f})}}, path),
+                 std::filesystem::filesystem_error);
+
+    EXPECT_TRUE(std::filesystem::is_directory(path));
+    EXPECT_TRUE(std::filesystem::is_empty(path));
+
+    EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory),
+                            std::filesystem::directory_iterator{}),
+              1);
+}
+
+TEST_F(SerializationTest, SuccessfulSaveLeavesNoTemporaryFiles) {
+    saveSample();
+    save(StateDict{{"weight", Tensor({5.0f})}}, path);
+
+    EXPECT_TRUE(std::filesystem::is_regular_file(path));
+
+    EXPECT_EQ(std::distance(std::filesystem::directory_iterator(directory),
+                            std::filesystem::directory_iterator{}),
+              1);
+}

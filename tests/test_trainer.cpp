@@ -1,5 +1,6 @@
 
 #include "neuro/GradMode.hpp"
+#include "neuro/Serialization.hpp"
 #include "neuro/Tensor.hpp"
 #include "neuro/Trainer.hpp"
 #include "neuro/data/DataLoader.hpp"
@@ -12,8 +13,11 @@
 #include "neuro/optim/ReduceLROnPlateau.hpp"
 #include "neuro/optim/SGD.hpp"
 #include "neuro/optim/StepLR.hpp"
+#include "neuro/training/ModelCheckpoint.hpp"
 
+#include <chrono>
 #include <cmath>
+#include <filesystem>
 #include <gtest/gtest.h>
 #include <memory>
 #include <stdexcept>
@@ -133,6 +137,44 @@ protected:
         for (const auto& param : model.parameters()) {
             std::vector<float> values(param.grad().elements());
             param.grad().as(f32).host(values.data());
+            snapshots.push_back(std::move(values));
+        }
+
+        return snapshots;
+    }
+};
+
+class TrainerCheckpointTest : public TrainerTest {
+protected:
+    std::filesystem::path directory;
+    std::filesystem::path path;
+
+    void SetUp() override {
+        const auto timestamp = std::chrono::steady_clock::now().time_since_epoch().count();
+
+        directory = std::filesystem::temp_directory_path() /
+                    ("neuro_trainer_checkpoint_" + std::to_string(timestamp));
+
+        std::filesystem::create_directory(directory);
+        path = directory / "best.neuro";
+    }
+
+    void TearDown() override {
+        std::error_code ec;
+        std::filesystem::remove_all(directory, ec);
+    }
+
+    std::vector<std::vector<float>> snapshotCheckpoint() {
+        const auto state = load(path);
+
+        std::vector<std::vector<float>> snapshots;
+
+        for (const auto& [name, param] : model.namedParameters()) {
+            const auto& tensor = state.at(name);
+
+            std::vector<float> values(tensor.data().elements());
+            tensor.data().as(f32).host(values.data());
+
             snapshots.push_back(std::move(values));
         }
 
@@ -1294,4 +1336,216 @@ TEST_F(TrainerTest, EarlyStoppingRestoresParametersAndBuffers) {
 
         EXPECT_EQ(actual, expected);
     }
+}
+
+TEST_F(TrainerCheckpointTest, SavesModelAfterTrainingEpoch) {
+    ModelCheckpoint checkpoint(path);
+
+    trainer.setCheckpoint(checkpoint, "loss");
+
+    auto history = trainer.fit(loader, 1);
+
+    ASSERT_EQ(history.size(), 1u);
+    ASSERT_TRUE(std::filesystem::exists(path));
+
+    EXPECT_DOUBLE_EQ(checkpoint.best().value(), history.front().at("loss"));
+
+    EXPECT_EQ(snapshotCheckpoint(), snapshotParameters());
+}
+
+TEST_F(TrainerCheckpointTest, MonitorsValidationLossByDefault) {
+    ModelCheckpoint checkpoint(path);
+
+    trainer.setCheckpoint(checkpoint);
+
+    auto history = trainer.fit(loader, loader, 1);
+
+    ASSERT_EQ(history.size(), 1u);
+    ASSERT_TRUE(std::filesystem::exists(path));
+
+    EXPECT_DOUBLE_EQ(checkpoint.best().value(), history.front().at("val_loss"));
+
+    EXPECT_EQ(snapshotCheckpoint(), snapshotParameters());
+}
+
+TEST_F(TrainerCheckpointTest, PreservesAndReplacesBestCheckpointAcrossFits) {
+    double score = 1.0;
+
+    trainer.addMetric<MutableMetric>("score", score);
+
+    ModelCheckpoint checkpoint(path, PlateauMode::Min);
+    trainer.setCheckpoint(checkpoint, "val_score");
+
+    trainer.fit(loader, loader, 1);
+
+    const auto first_best = snapshotParameters();
+
+    ASSERT_EQ(snapshotCheckpoint(), first_best);
+
+    score = 2.0;
+    trainer.fit(loader, loader, 2);
+
+    EXPECT_NE(snapshotParameters(), first_best);
+    EXPECT_EQ(snapshotCheckpoint(), first_best);
+    EXPECT_DOUBLE_EQ(checkpoint.best().value(), 1.0);
+
+    score = 0.5;
+    trainer.fit(loader, loader, 1);
+
+    const auto second_best = snapshotParameters();
+
+    EXPECT_NE(second_best, first_best);
+    EXPECT_EQ(snapshotCheckpoint(), second_best);
+    EXPECT_DOUBLE_EQ(checkpoint.best().value(), 0.5);
+}
+
+TEST_F(TrainerCheckpointTest, RejectsInvalidMonitorsBeforeTraining) {
+    ModelCheckpoint checkpoint(path);
+
+    const auto before = snapshotParameters();
+
+    EXPECT_THROW(trainer.setCheckpoint(checkpoint, ""), std::invalid_argument);
+
+    for (const auto* monitor : {"unknown", "val_unknown", "lr", "val_lr"}) {
+        SCOPED_TRACE(monitor);
+
+        trainer.setCheckpoint(checkpoint, monitor);
+
+        EXPECT_THROW(trainer.fit(loader, loader, 2), std::invalid_argument);
+
+        EXPECT_EQ(snapshotParameters(), before);
+        EXPECT_FALSE(checkpoint.best().has_value());
+        EXPECT_FALSE(std::filesystem::exists(path));
+    }
+}
+
+TEST_F(TrainerCheckpointTest, RejectsMissingValidationLoader) {
+    ModelCheckpoint checkpoint(path);
+
+    trainer.setCheckpoint(checkpoint);
+
+    const auto before = snapshotParameters();
+
+    EXPECT_THROW(trainer.fit(loader, 2), std::invalid_argument);
+
+    EXPECT_EQ(snapshotParameters(), before);
+    EXPECT_FALSE(checkpoint.best().has_value());
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+TEST_F(TrainerCheckpointTest, ClearingCheckpointPreservesItsState) {
+    double score = 1.0;
+
+    trainer.addMetric<MutableMetric>("score", score);
+
+    ModelCheckpoint checkpoint(path);
+    trainer.setCheckpoint(checkpoint, "val_score");
+
+    trainer.fit(loader, loader, 1);
+
+    const auto best = snapshotCheckpoint();
+
+    trainer.clearCheckpoint();
+
+    score = 0.5;
+
+    // Validation is no longer required.
+    trainer.fit(loader, 2);
+
+    EXPECT_NE(snapshotParameters(), best);
+    EXPECT_EQ(snapshotCheckpoint(), best);
+    EXPECT_DOUBLE_EQ(checkpoint.best().value(), 1.0);
+
+    trainer.setCheckpoint(checkpoint, "val_score");
+
+    score = 2.0;
+    trainer.fit(loader, loader, 1);
+
+    // Reattaching must not reset the checkpoint.
+    EXPECT_EQ(snapshotCheckpoint(), best);
+    EXPECT_DOUBLE_EQ(checkpoint.best().value(), 1.0);
+}
+
+TEST_F(TrainerCheckpointTest, EvaluationAndZeroEpochsDoNotSaveCheckpoint) {
+    ModelCheckpoint checkpoint(path);
+
+    trainer.setCheckpoint(checkpoint);
+
+    trainer.evaluate(loader);
+
+    EXPECT_TRUE(trainer.fit(loader, loader, 0).empty());
+
+    EXPECT_FALSE(checkpoint.best().has_value());
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+TEST_F(TrainerCheckpointTest, SavesBeforeEarlyStoppingRestoresWeights) {
+    double score = 1.0;
+
+    trainer.addMetric<MutableMetric>("score", score);
+
+    EarlyStopping stopping(PlateauMode::Min, 1);
+    ModelCheckpoint checkpoint(path, PlateauMode::Max);
+
+    trainer.setEarlyStopping(stopping, "score", true);
+    trainer.setCheckpoint(checkpoint, "score");
+
+    trainer.fit(loader, 1);
+
+    const auto first_epoch = snapshotParameters();
+
+    score = 2.0;
+
+    auto history = trainer.fit(loader, 10);
+
+    ASSERT_EQ(history.size(), 1u);
+    EXPECT_TRUE(stopping.shouldStop());
+
+    // EarlyStopping restores the first epoch.
+    EXPECT_EQ(snapshotParameters(), first_epoch);
+
+    // ModelCheckpoint saves the second epoch.
+    EXPECT_DOUBLE_EQ(checkpoint.best().value(), 2.0);
+    EXPECT_NE(snapshotCheckpoint(), first_epoch);
+}
+
+TEST_F(TrainerCheckpointTest, ValidatesCheckpointEvenWhenAlreadyStopped) {
+    EarlyStopping stopping(PlateauMode::Min, 1);
+
+    stopping.step(1.0);
+    stopping.step(2.0);
+
+    ASSERT_TRUE(stopping.shouldStop());
+
+    ModelCheckpoint checkpoint(path);
+
+    trainer.setEarlyStopping(stopping, "loss");
+    trainer.setCheckpoint(checkpoint);
+
+    EXPECT_THROW(trainer.fit(loader, 1), std::invalid_argument);
+
+    EXPECT_FALSE(checkpoint.best().has_value());
+    EXPECT_FALSE(std::filesystem::exists(path));
+}
+
+TEST_F(TrainerCheckpointTest, LogsSuccessfulCheckpointOnly) {
+    Trainer verbose_trainer(model, optim, criterion, {.verbose = true});
+
+    verbose_trainer.addMetric<ConfigurableMetric>("score", 1.0);
+
+    ModelCheckpoint checkpoint(path);
+    verbose_trainer.setCheckpoint(checkpoint, "score");
+
+    testing::internal::CaptureStdout();
+
+    verbose_trainer.fit(loader, 3);
+
+    const auto output = testing::internal::GetCapturedStdout();
+
+    const std::string message = "Saved best model checkpoint";
+    const auto first = output.find(message);
+
+    ASSERT_NE(first, std::string::npos);
+
+    EXPECT_EQ(output.find(message, first + message.size()), std::string::npos);
 }

@@ -28,11 +28,15 @@ TrainingHistory Trainer::fit(DataLoader& train_loader, DataLoader& val_loader,
 TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loader,
                                  std::size_t num_epochs) {
 
+    TrainingHistory history;
+
+    if (model_checkpoint_) {
+        validateMonitor(checkpoint_monitor_, val_loader != nullptr);
+    }
+
     if (plateau_scheduler_) {
         validateMonitor(scheduler_monitor_, val_loader != nullptr);
     }
-
-    TrainingHistory history;
 
     if (early_stopping_) {
         validateMonitor(early_stopping_monitor_, val_loader != nullptr);
@@ -62,6 +66,12 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
             plateau_scheduler_->step(results.at(scheduler_monitor_));
         }
 
+        bool checkpoint_saved = false;
+
+        if (model_checkpoint_) {
+            checkpoint_saved = model_checkpoint_->step(results.at(checkpoint_monitor_), model_);
+        }
+
         if (early_stopping_) {
             const bool improved = early_stopping_->step(results.at(early_stopping_monitor_));
             if (improved && restore_best_weights_) {
@@ -75,6 +85,10 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
                 std::cout << " - " << name << ": " << value << " ";
             }
             std::cout << '\n';
+
+            if (checkpoint_saved) {
+                std::cout << "Saved best model checkpoint\n";
+            }
         }
 
         history.push_back(std::move(results));
@@ -229,6 +243,19 @@ void Trainer::clearEarlyStopping() noexcept {
     early_stopping_monitor_.clear();
     restore_best_weights_ = false;
     best_state_.reset();
+}
+
+void Trainer::setCheckpoint(ModelCheckpoint& checkpoint, std::string monitor) {
+    if (monitor.empty()) {
+        throw std::invalid_argument("Monitor metric is empty");
+    }
+    model_checkpoint_ = &checkpoint;
+    checkpoint_monitor_ = std::move(monitor);
+}
+
+void Trainer::clearCheckpoint() noexcept {
+    model_checkpoint_ = nullptr;
+    checkpoint_monitor_.clear();
 }
 
 void Trainer::clearScheduler() noexcept {
