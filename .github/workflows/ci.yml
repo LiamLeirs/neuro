@@ -79,17 +79,6 @@ jobs:
           restore-keys: |
             ccache-cpu-v1-
 
-      - name: Restore datasets
-        uses: actions/cache@v4
-        with:
-          path: |
-            data/mnist
-            data/cifar10
-          key: neuro-datasets-v1
-
-      - name: Download datasets
-        run: bash scripts/download_datasets.sh
-
       - name: Configure
         run: |
           cmake -S . -B build -G Ninja \

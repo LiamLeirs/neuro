@@ -1,4 +1,5 @@
 
+#include "fixtures/TemporaryDirectory.hpp"
 #include "neuro/data/DataLoader.hpp"
 #include "neuro/data/MNISTDataset.hpp"
 
@@ -6,6 +7,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
 #include <memory>
 #include <stdexcept>
@@ -15,24 +17,65 @@ using namespace neuro;
 
 namespace {
 
-const std::filesystem::path MNIST_DIR =
-    std::filesystem::path(__FILE__).parent_path().parent_path() / "data/mnist";
+constexpr std::size_t training_size = 17;
+constexpr std::size_t test_size = 7;
+
+void writeBigEndian(std::ostream& out, std::uint32_t value) {
+    for (int shift = 24; shift >= 0; shift -= 8)
+        out.put(static_cast<char>((value >> shift) & 0xff));
+}
+
+std::uint8_t pixel(std::size_t sample, std::size_t h, std::size_t w) {
+    return static_cast<std::uint8_t>((19 * sample + 7 * h + 13 * w) % 256);
+}
+
+void writeMNIST(const std::filesystem::path& dir, const std::string& prefix, std::size_t count) {
+    std::ofstream images(dir / (prefix + "-images.idx3-ubyte"), std::ios::binary);
+    std::ofstream labels(dir / (prefix + "-labels.idx1-ubyte"), std::ios::binary);
+    writeBigEndian(images, 2051);
+    writeBigEndian(images, count);
+    writeBigEndian(images, 28);
+    writeBigEndian(images, 28);
+    writeBigEndian(labels, 2049);
+    writeBigEndian(labels, count);
+    for (std::size_t i = 0; i < count; ++i) {
+        labels.put(static_cast<char>((i + 5) % 10));
+        for (std::size_t h = 0; h < 28; ++h)
+            for (std::size_t w = 0; w < 28; ++w)
+                images.put(static_cast<char>(pixel(i, h, w)));
+    }
+    images.close();
+    labels.close();
+    if (!images || !labels)
+        throw std::runtime_error("Cannot write MNIST fixture");
+}
+
+const std::filesystem::path& mnistDir() {
+    static const test::TemporaryDirectory directory;
+    static const bool initialized = [&] {
+        writeMNIST(directory.path, "train", training_size);
+        writeMNIST(directory.path, "t10k", test_size);
+        return true;
+    }();
+    (void)initialized;
+    return directory.path;
+}
 
 MNISTDataset loadTrainingData() {
-    return MNISTDataset((MNIST_DIR / "train-images.idx3-ubyte").string(),
-                        (MNIST_DIR / "train-labels.idx1-ubyte").string());
+    return MNISTDataset((mnistDir() / "train-images.idx3-ubyte").string(),
+                        (mnistDir() / "train-labels.idx1-ubyte").string());
 }
 
 MNISTDataset loadTestData() {
-    return MNISTDataset((MNIST_DIR / "t10k-images.idx3-ubyte").string(),
-                        (MNIST_DIR / "t10k-labels.idx1-ubyte").string());
+    return MNISTDataset((mnistDir() / "t10k-images.idx3-ubyte").string(),
+                        (mnistDir() / "t10k-labels.idx1-ubyte").string());
 }
 
 class MNISTTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
-        dataset = std::make_unique<MNISTDataset>((MNIST_DIR / "train-images.idx3-ubyte").string(),
-                                                 (MNIST_DIR / "train-labels.idx1-ubyte").string());
+        dataset = std::make_unique<MNISTDataset>((mnistDir() / "train-images.idx3-ubyte").string(),
+                                                 (mnistDir() / "train-labels.idx1-ubyte").string());
     }
 
     static void TearDownTestSuite() {
@@ -49,13 +92,13 @@ std::unique_ptr<MNISTDataset> MNISTTest::dataset;
 // ==================== Dataset Loading ====================
 
 TEST_F(MNISTTest, TrainingDatasetSize) {
-    EXPECT_EQ(dataset->size(), 60000);
+    EXPECT_EQ(dataset->size(), 17);
 }
 
 TEST(MNISTDatasetTest, TestDatasetSize) {
     auto dataset = loadTestData();
 
-    EXPECT_EQ(dataset.size(), 10000);
+    EXPECT_EQ(dataset.size(), 7);
 }
 
 // ==================== Sample Shapes ====================
@@ -76,7 +119,7 @@ TEST_F(MNISTTest, TargetShape) {
 
 TEST_F(MNISTTest, PixelsAreNormalized) {
     // Check several samples across the dataset.
-    for (std::size_t i : {0u, 100u, 1000u, 30000u, 59999u}) {
+    for (std::size_t i : {0u, 9u, 11u, 12u, 16u}) {
         auto sample = dataset->get(i);
 
         af::array image = sample.input.data();
@@ -88,7 +131,7 @@ TEST_F(MNISTTest, PixelsAreNormalized) {
 }
 
 TEST_F(MNISTTest, LabelsAreValid) {
-    for (std::size_t i : {0u, 100u, 1000u, 30000u, 59999u}) {
+    for (std::size_t i : {0u, 9u, 11u, 12u, 16u}) {
         auto sample = dataset->get(i);
 
         af::array label = sample.target.data();
@@ -104,7 +147,7 @@ TEST_F(MNISTTest, LabelsAreValid) {
 }
 
 TEST_F(MNISTTest, FirstSampleLabel) {
-    // The first image in the standard MNIST training set is a 5.
+    // The fixture assigns label 5 to its first sample.
     auto sample = dataset->get(0);
 
     EXPECT_EQ(sample.target.data().scalar<unsigned char>(), 5);
@@ -113,7 +156,7 @@ TEST_F(MNISTTest, FirstSampleLabel) {
 // ==================== Bounds Checking ====================
 
 TEST_F(MNISTTest, InvalidIndex) {
-    EXPECT_THROW(dataset->get(60000), std::out_of_range);
+    EXPECT_THROW(dataset->get(17), std::out_of_range);
 }
 
 TEST_F(MNISTTest, LargeInvalidIndex) {
@@ -123,26 +166,26 @@ TEST_F(MNISTTest, LargeInvalidIndex) {
 // ==================== Invalid Files ====================
 
 TEST(MNISTDatasetTest, MissingImageFile) {
-    EXPECT_THROW(MNISTDataset("nonexistent-images.idx3-ubyte",
-                              (MNIST_DIR / "train-labels.idx1-ubyte").string()),
+    EXPECT_THROW(MNISTDataset((mnistDir() / "missing-images").string(),
+                              (mnistDir() / "train-labels.idx1-ubyte").string()),
                  std::runtime_error);
 }
 
 TEST(MNISTDatasetTest, MissingLabelFile) {
-    EXPECT_THROW(MNISTDataset((MNIST_DIR / "train-images.idx3-ubyte").string(),
-                              "nonexistent-labels.idx1-ubyte"),
+    EXPECT_THROW(MNISTDataset((mnistDir() / "train-images.idx3-ubyte").string(),
+                              (mnistDir() / "missing-labels").string()),
                  std::runtime_error);
 }
 
 // ==================== DataLoader Integration ====================
 
 TEST_F(MNISTTest, BatchShape) {
-    DataLoader loader(*dataset, 64, false);
+    DataLoader loader(*dataset, 4, false);
 
     auto [images, labels] = *loader.begin();
 
-    EXPECT_EQ(images.shape(), af::dim4(64, 784));
-    EXPECT_EQ(labels.shape(), af::dim4(64, 1));
+    EXPECT_EQ(images.shape(), af::dim4(4, 784));
+    EXPECT_EQ(labels.shape(), af::dim4(4, 1));
 }
 
 TEST_F(MNISTTest, BatchContents) {
@@ -165,7 +208,7 @@ TEST_F(MNISTTest, BatchContents) {
 }
 
 TEST_F(MNISTTest, IncompleteFinalBatch) {
-    DataLoader loader(*dataset, 128, false);
+    DataLoader loader(*dataset, 4, false);
 
     std::size_t total = 0;
     std::size_t lastBatchSize = 0;
@@ -180,14 +223,14 @@ TEST_F(MNISTTest, IncompleteFinalBatch) {
         lastBatchSize = batchSize;
     }
 
-    EXPECT_EQ(total, 60000);
-    EXPECT_EQ(lastBatchSize, 96);
+    EXPECT_EQ(total, 17);
+    EXPECT_EQ(lastBatchSize, 1);
 }
 
 // ==================== Optimized Batch Loading ====================
 
 TEST_F(MNISTTest, ShuffledBatchIndices) {
-    const std::vector<std::size_t> indices = {42, 7, 100};
+    const std::vector<std::size_t> indices = {8, 7, 9};
 
     auto [images, labels] = dataset->getBatch(indices);
 
@@ -252,8 +295,8 @@ namespace {
 class MNISTImageTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
-        dataset = std::make_unique<MNISTDataset>((MNIST_DIR / "train-images.idx3-ubyte").string(),
-                                                 (MNIST_DIR / "train-labels.idx1-ubyte").string(),
+        dataset = std::make_unique<MNISTDataset>((mnistDir() / "train-images.idx3-ubyte").string(),
+                                                 (mnistDir() / "train-labels.idx1-ubyte").string(),
                                                  MNISTLayout::Image);
 
         flattened = std::make_unique<MNISTDataset>(loadTrainingData());
@@ -308,21 +351,21 @@ std::unique_ptr<MNISTDataset> MNISTImageTest::flattened;
 // ==================== Image Layout Loading ====================
 
 TEST_F(MNISTImageTest, DatasetSize) {
-    EXPECT_EQ(dataset->size(), 60000);
+    EXPECT_EQ(dataset->size(), 17);
     EXPECT_EQ(dataset->size(), flattened->size());
 }
 
 TEST(MNISTDatasetTest, ImageLayoutTestDatasetSize) {
-    MNISTDataset dataset((MNIST_DIR / "t10k-images.idx3-ubyte").string(),
-                         (MNIST_DIR / "t10k-labels.idx1-ubyte").string(), MNISTLayout::Image);
+    MNISTDataset dataset((mnistDir() / "t10k-images.idx3-ubyte").string(),
+                         (mnistDir() / "t10k-labels.idx1-ubyte").string(), MNISTLayout::Image);
 
-    EXPECT_EQ(dataset.size(), 10000);
+    EXPECT_EQ(dataset.size(), 7);
     EXPECT_EQ(dataset.get(0).input.shape(), af::dim4(1, 28, 28));
 }
 
 TEST(MNISTDatasetTest, RejectsInvalidLayout) {
-    EXPECT_THROW(MNISTDataset((MNIST_DIR / "train-images.idx3-ubyte").string(),
-                              (MNIST_DIR / "train-labels.idx1-ubyte").string(),
+    EXPECT_THROW(MNISTDataset((mnistDir() / "train-images.idx3-ubyte").string(),
+                              (mnistDir() / "train-labels.idx1-ubyte").string(),
                               static_cast<MNISTLayout>(99)),
                  std::invalid_argument);
 }
@@ -336,12 +379,12 @@ TEST(MNISTDatasetTest, DefaultLayoutRemainsFlattened) {
 TEST(MNISTDatasetTest, ExplicitFlattenedLayoutMatchesDefault) {
     auto default_dataset = loadTrainingData();
 
-    MNISTDataset explicit_dataset((MNIST_DIR / "train-images.idx3-ubyte").string(),
-                                  (MNIST_DIR / "train-labels.idx1-ubyte").string(),
+    MNISTDataset explicit_dataset((mnistDir() / "train-images.idx3-ubyte").string(),
+                                  (mnistDir() / "train-labels.idx1-ubyte").string(),
                                   MNISTLayout::Flattened);
 
-    auto a = default_dataset.get(42);
-    auto b = explicit_dataset.get(42);
+    auto a = default_dataset.get(8);
+    auto b = explicit_dataset.get(8);
 
     ASSERT_EQ(a.input.shape(), b.input.shape());
 
@@ -368,7 +411,7 @@ TEST_F(MNISTImageTest, TargetShapeAndType) {
 }
 
 TEST_F(MNISTImageTest, PixelsAreNormalized) {
-    for (std::size_t i : {0u, 100u, 1000u, 30000u, 59999u}) {
+    for (std::size_t i : {0u, 9u, 11u, 12u, 16u}) {
         auto sample = dataset->get(i);
 
         EXPECT_EQ(sample.input.data().type(), f32);
@@ -378,7 +421,7 @@ TEST_F(MNISTImageTest, PixelsAreNormalized) {
 }
 
 TEST_F(MNISTImageTest, LabelsMatchFlattenedLayout) {
-    for (std::size_t i : {0u, 7u, 42u, 1000u, 59999u}) {
+    for (std::size_t i : {0u, 7u, 8u, 11u, 16u}) {
         auto image_sample = dataset->get(i);
         auto flat_sample = flattened->get(i);
 
@@ -400,7 +443,7 @@ TEST_F(MNISTImageTest, CorrectPixelOrientation) {
     constexpr std::size_t height = 28;
     constexpr std::size_t width = 28;
 
-    for (std::size_t index : {0u, 7u, 42u, 1000u, 59999u}) {
+    for (std::size_t index : {0u, 7u, 8u, 11u, 16u}) {
         auto image_sample = dataset->get(index);
         auto flat_sample = flattened->get(index);
 
@@ -444,7 +487,7 @@ TEST_F(MNISTImageTest, SequentialBatchMatchesSamples) {
 }
 
 TEST_F(MNISTImageTest, ShuffledBatchMatchesSamples) {
-    expectBatchMatchesSamples({42, 7, 100, 2});
+    expectBatchMatchesSamples({8, 7, 9, 2});
 }
 
 TEST_F(MNISTImageTest, DuplicateBatchMatchesSamples) {
@@ -452,7 +495,7 @@ TEST_F(MNISTImageTest, DuplicateBatchMatchesSamples) {
 }
 
 TEST_F(MNISTImageTest, SingleSampleBatch) {
-    expectBatchMatchesSamples({42});
+    expectBatchMatchesSamples({8});
 }
 
 TEST_F(MNISTImageTest, LastSampleBatch) {
@@ -460,7 +503,7 @@ TEST_F(MNISTImageTest, LastSampleBatch) {
 }
 
 TEST_F(MNISTImageTest, BatchMatchesStackedSamples) {
-    const std::vector<std::size_t> indices = {42, 7, 100, 5};
+    const std::vector<std::size_t> indices = {8, 7, 9, 5};
 
     std::vector<Tensor> inputs;
     std::vector<Tensor> targets;
@@ -486,7 +529,7 @@ TEST_F(MNISTImageTest, BatchMatchesStackedSamples) {
 }
 
 TEST_F(MNISTImageTest, BatchPixelOrientation) {
-    const std::vector<std::size_t> indices = {42, 7, 100};
+    const std::vector<std::size_t> indices = {8, 7, 9};
 
     auto [images, labels] = dataset->getBatch(indices);
     auto [flat_images, flat_labels] = flattened->getBatch(indices);
@@ -519,7 +562,7 @@ TEST_F(MNISTImageTest, BatchPixelOrientation) {
 }
 
 TEST_F(MNISTImageTest, BatchPixelsAreNormalized) {
-    const std::vector<std::size_t> indices = {0, 42, 100, 59999};
+    const std::vector<std::size_t> indices = {0, 8, 9, 16};
 
     auto [images, labels] = dataset->getBatch(indices);
 
@@ -560,12 +603,12 @@ TEST_F(MNISTImageTest, InvalidBatchIndex) {
 // ==================== DataLoader Integration ====================
 
 TEST_F(MNISTImageTest, DataLoaderBatchShape) {
-    DataLoader loader(*dataset, 64, false);
+    DataLoader loader(*dataset, 4, false);
 
     auto [images, labels] = *loader.begin();
 
-    EXPECT_EQ(images.shape(), af::dim4(64, 1, 28, 28));
-    EXPECT_EQ(labels.shape(), af::dim4(64));
+    EXPECT_EQ(images.shape(), af::dim4(4, 1, 28, 28));
+    EXPECT_EQ(labels.shape(), af::dim4(4));
 }
 
 TEST_F(MNISTImageTest, DataLoaderBatchContents) {
@@ -586,7 +629,7 @@ TEST_F(MNISTImageTest, DataLoaderBatchContents) {
 }
 
 TEST_F(MNISTImageTest, DataLoaderIncompleteFinalBatch) {
-    DataLoader loader(*dataset, 1024, false);
+    DataLoader loader(*dataset, 4, false);
 
     std::size_t total = 0;
     std::size_t last_batch_size = 0;
@@ -602,6 +645,16 @@ TEST_F(MNISTImageTest, DataLoaderIncompleteFinalBatch) {
         last_batch_size = static_cast<std::size_t>(batch_size);
     }
 
-    EXPECT_EQ(total, 60000);
-    EXPECT_EQ(last_batch_size, 608);
+    EXPECT_EQ(total, 17);
+    EXPECT_EQ(last_batch_size, 1);
+}
+
+TEST_F(MNISTTest, PixelValuesMatchFixture) {
+    auto sample = dataset->get(8);
+    std::vector<float> values(784);
+    sample.input.data().host(values.data());
+    for (std::size_t h = 0; h < 28; ++h)
+        for (std::size_t w = 0; w < 28; ++w)
+            EXPECT_NEAR(values[h * 28 + w], pixel(8, h, w) / 255.0f, 1e-6f);
+    EXPECT_EQ(sample.target.data().scalar<std::uint8_t>(), 3);
 }

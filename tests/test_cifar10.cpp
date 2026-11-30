@@ -1,4 +1,5 @@
 
+#include "fixtures/TemporaryDirectory.hpp"
 #include "neuro/data/CIFAR10Dataset.hpp"
 #include "neuro/data/DataLoader.hpp"
 
@@ -17,28 +18,52 @@ using namespace neuro;
 
 namespace {
 
-const std::filesystem::path CIFAR10_DIR =
-    std::filesystem::path(__FILE__).parent_path().parent_path() / "data/cifar10";
-
 constexpr std::size_t channels = 3;
 constexpr std::size_t height = 32;
 constexpr std::size_t width = 32;
 constexpr std::size_t image_size = channels * height * width;
 constexpr std::size_t record_size = 1 + image_size;
-constexpr std::size_t samples_per_file = 10000;
+constexpr std::size_t samples_per_file = 5;
+
+void writeCIFAR(const std::filesystem::path& path, std::size_t count, std::size_t offset) {
+    std::ofstream file(path, std::ios::binary);
+    for (std::size_t i = offset; i < offset + count; ++i) {
+        file.put(static_cast<char>((i + 6) % 10));
+        for (std::size_t c = 0; c < channels; ++c)
+            for (std::size_t h = 0; h < height; ++h)
+                for (std::size_t w = 0; w < width; ++w)
+                    file.put(static_cast<char>((19 * i + 53 * c + 7 * h + 13 * w) % 256));
+    }
+    file.close();
+    if (!file)
+        throw std::runtime_error("Cannot write CIFAR-10 fixture");
+}
+
+const std::filesystem::path& cifarDir() {
+    static const test::TemporaryDirectory directory;
+    static const bool initialized = [&] {
+        for (std::size_t i = 0; i < 3; ++i)
+            writeCIFAR(directory.path / ("data_batch_" + std::to_string(i + 1) + ".bin"),
+                       samples_per_file, i * samples_per_file);
+        writeCIFAR(directory.path / "test_batch.bin", 7, 15);
+        return true;
+    }();
+    (void)initialized;
+    return directory.path;
+}
 
 std::vector<std::string> trainingFiles() {
     std::vector<std::string> files;
 
-    for (int i = 1; i <= 5; ++i) {
-        files.push_back((CIFAR10_DIR / ("data_batch_" + std::to_string(i) + ".bin")).string());
+    for (int i = 1; i <= 3; ++i) {
+        files.push_back((cifarDir() / ("data_batch_" + std::to_string(i) + ".bin")).string());
     }
 
     return files;
 }
 
 std::vector<std::string> testFiles() {
-    return {(CIFAR10_DIR / "test_batch.bin").string()};
+    return {(cifarDir() / "test_batch.bin").string()};
 }
 
 std::vector<std::uint8_t> readRawRecord(const std::string& filename, std::size_t index) {
@@ -152,13 +177,13 @@ std::unique_ptr<CIFAR10Dataset> CIFAR10Test::dataset;
 // ==================== Dataset Loading ====================
 
 TEST_F(CIFAR10Test, TrainingDatasetSize) {
-    EXPECT_EQ(dataset->size(), 50000);
+    EXPECT_EQ(dataset->size(), 15);
 }
 
 TEST(CIFAR10DatasetTest, TestDatasetSize) {
     CIFAR10Dataset dataset(testFiles());
 
-    EXPECT_EQ(dataset.size(), 10000);
+    EXPECT_EQ(dataset.size(), 7);
 }
 
 TEST(CIFAR10DatasetTest, SingleFileLoading) {
@@ -166,7 +191,7 @@ TEST(CIFAR10DatasetTest, SingleFileLoading) {
 
     CIFAR10Dataset dataset({files[0]});
 
-    EXPECT_EQ(dataset.size(), 10000);
+    EXPECT_EQ(dataset.size(), 5);
 }
 
 TEST(CIFAR10DatasetTest, MultipleFileLoading) {
@@ -174,7 +199,7 @@ TEST(CIFAR10DatasetTest, MultipleFileLoading) {
 
     CIFAR10Dataset dataset({files[0], files[1]});
 
-    EXPECT_EQ(dataset.size(), 20000);
+    EXPECT_EQ(dataset.size(), 10);
 }
 
 TEST(CIFAR10DatasetTest, FileOrderIsPreserved) {
@@ -185,7 +210,7 @@ TEST(CIFAR10DatasetTest, FileOrderIsPreserved) {
     CIFAR10Dataset second({files[1]});
 
     auto combined_first = combined.get(0);
-    auto combined_second = combined.get(10000);
+    auto combined_second = combined.get(5);
 
     auto expected_first = second.get(0);
     auto expected_second = first.get(0);
@@ -220,7 +245,7 @@ TEST_F(CIFAR10Test, TargetShapeAndType) {
 }
 
 TEST_F(CIFAR10Test, PixelsAreNormalized) {
-    for (std::size_t i : {0u, 100u, 10000u, 30000u, 49999u}) {
+    for (std::size_t i : {0u, 12u, 5u, 10u, 14u}) {
         auto sample = dataset->get(i);
 
         EXPECT_EQ(sample.input.data().type(), f32);
@@ -230,7 +255,7 @@ TEST_F(CIFAR10Test, PixelsAreNormalized) {
 }
 
 TEST_F(CIFAR10Test, LabelsAreValid) {
-    for (std::size_t i : {0u, 100u, 10000u, 30000u, 49999u}) {
+    for (std::size_t i : {0u, 12u, 5u, 10u, 14u}) {
         auto sample = dataset->get(i);
 
         ASSERT_EQ(sample.target.data().type(), u8);
@@ -240,8 +265,7 @@ TEST_F(CIFAR10Test, LabelsAreValid) {
 }
 
 TEST_F(CIFAR10Test, FirstSampleLabel) {
-    // First sample in the official CIFAR-10 training set:
-    // frog (class 6).
+    // The fixture assigns label 6 to its first sample.
     auto sample = dataset->get(0);
 
     EXPECT_EQ(sample.target.data().scalar<std::uint8_t>(), 6);
@@ -257,7 +281,7 @@ TEST_F(CIFAR10Test, SamplesDoNotRequireGrad) {
 // ==================== Pixel Orientation ====================
 
 TEST_F(CIFAR10Test, CorrectPixelOrientation) {
-    for (std::size_t index : {0u, 7u, 42u, 1000u, 49999u}) {
+    for (std::size_t index : {0u, 7u, 8u, 11u, 14u}) {
         expectSampleMatchesRawRecord(index);
     }
 }
@@ -272,8 +296,8 @@ TEST_F(CIFAR10Test, FileBoundarySamples) {
 }
 
 TEST_F(CIFAR10Test, CorrectChannelOrdering) {
-    auto sample = dataset->get(42);
-    auto record = readTrainingRecord(42);
+    auto sample = dataset->get(8);
+    auto record = readTrainingRecord(8);
 
     for (std::size_t c = 0; c < channels; ++c) {
         af::array channel = sample.input.data()(static_cast<dim_t>(c), af::span, af::span);
@@ -309,7 +333,7 @@ TEST_F(CIFAR10Test, SequentialBatchMatchesSamples) {
 }
 
 TEST_F(CIFAR10Test, ShuffledBatchMatchesSamples) {
-    expectBatchMatchesSamples({42, 7, 100, 2});
+    expectBatchMatchesSamples({8, 7, 12, 2});
 }
 
 TEST_F(CIFAR10Test, DuplicateBatchMatchesSamples) {
@@ -317,7 +341,7 @@ TEST_F(CIFAR10Test, DuplicateBatchMatchesSamples) {
 }
 
 TEST_F(CIFAR10Test, SingleSampleBatch) {
-    expectBatchMatchesSamples({42});
+    expectBatchMatchesSamples({8});
 }
 
 TEST_F(CIFAR10Test, LastSampleBatch) {
@@ -325,11 +349,11 @@ TEST_F(CIFAR10Test, LastSampleBatch) {
 }
 
 TEST_F(CIFAR10Test, BatchAcrossFileBoundaries) {
-    expectBatchMatchesSamples({9999, 10000, 19999, 20000, 29999, 30000, 39999, 40000});
+    expectBatchMatchesSamples({4, 5, 9, 10});
 }
 
 TEST_F(CIFAR10Test, BatchMatchesStackedSamples) {
-    const std::vector<std::size_t> indices = {42, 7, 100, 5};
+    const std::vector<std::size_t> indices = {8, 7, 12, 5};
 
     std::vector<Tensor> inputs;
     std::vector<Tensor> targets;
@@ -355,7 +379,7 @@ TEST_F(CIFAR10Test, BatchMatchesStackedSamples) {
 }
 
 TEST_F(CIFAR10Test, BatchPixelOrientation) {
-    const std::vector<std::size_t> indices = {42, 10000, 7, 49999};
+    const std::vector<std::size_t> indices = {8, 5, 7, 14};
 
     auto [images, labels] = dataset->getBatch(indices);
 
@@ -398,7 +422,7 @@ TEST_F(CIFAR10Test, BatchPixelOrientation) {
 }
 
 TEST_F(CIFAR10Test, BatchPixelsAreNormalized) {
-    const std::vector<std::size_t> indices = {0, 42, 100, 49999};
+    const std::vector<std::size_t> indices = {0, 8, 12, 14};
 
     auto [images, labels] = dataset->getBatch(indices);
 
@@ -427,13 +451,14 @@ TEST(CIFAR10DatasetTest, EmptyFileList) {
 }
 
 TEST(CIFAR10DatasetTest, MissingFile) {
-    EXPECT_THROW(CIFAR10Dataset({"nonexistent-cifar10.bin"}), std::runtime_error);
+    EXPECT_THROW(CIFAR10Dataset({(cifarDir() / "missing.bin").string()}), std::runtime_error);
 }
 
 TEST(CIFAR10DatasetTest, MissingFileAfterValidFile) {
     const auto files = trainingFiles();
 
-    EXPECT_THROW(CIFAR10Dataset({files[0], "nonexistent-cifar10.bin"}), std::runtime_error);
+    EXPECT_THROW(CIFAR10Dataset({files[0], (cifarDir() / "missing.bin").string()}),
+                 std::runtime_error);
 }
 
 TEST_F(CIFAR10Test, InvalidIndex) {
@@ -459,12 +484,12 @@ TEST_F(CIFAR10Test, InvalidBatchIndex) {
 // ==================== DataLoader Integration ====================
 
 TEST_F(CIFAR10Test, DataLoaderBatchShape) {
-    DataLoader loader(*dataset, 64, false);
+    DataLoader loader(*dataset, 4, false);
 
     auto [images, labels] = *loader.begin();
 
-    EXPECT_EQ(images.shape(), af::dim4(64, 3, 32, 32));
-    EXPECT_EQ(labels.shape(), af::dim4(64));
+    EXPECT_EQ(images.shape(), af::dim4(4, 3, 32, 32));
+    EXPECT_EQ(labels.shape(), af::dim4(4));
 }
 
 TEST_F(CIFAR10Test, DataLoaderBatchContents) {
@@ -485,7 +510,7 @@ TEST_F(CIFAR10Test, DataLoaderBatchContents) {
 }
 
 TEST_F(CIFAR10Test, DataLoaderIncompleteFinalBatch) {
-    DataLoader loader(*dataset, 1024, false);
+    DataLoader loader(*dataset, 4, false);
 
     std::size_t total = 0;
     std::size_t last_batch_size = 0;
@@ -501,16 +526,16 @@ TEST_F(CIFAR10Test, DataLoaderIncompleteFinalBatch) {
         last_batch_size = static_cast<std::size_t>(batch_size);
     }
 
-    EXPECT_EQ(total, 50000);
-    EXPECT_EQ(last_batch_size, 848);
+    EXPECT_EQ(total, 15);
+    EXPECT_EQ(last_batch_size, 3);
 }
 
 TEST(CIFAR10DatasetTest, TestDatasetDataLoader) {
     CIFAR10Dataset dataset(testFiles());
-    DataLoader loader(dataset, 128, false);
+    DataLoader loader(dataset, 4, false);
 
     auto [images, labels] = *loader.begin();
 
-    EXPECT_EQ(images.shape(), af::dim4(128, 3, 32, 32));
-    EXPECT_EQ(labels.shape(), af::dim4(128));
+    EXPECT_EQ(images.shape(), af::dim4(4, 3, 32, 32));
+    EXPECT_EQ(labels.shape(), af::dim4(4));
 }
