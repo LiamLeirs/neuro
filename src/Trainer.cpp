@@ -2,9 +2,11 @@
 
 #include "neuro/GradMode.hpp"
 #include "neuro/metrics/Mean.hpp"
+#include "neuro/training/TrainingCheckpoint.hpp"
 
 #include <cstddef>
 #include <iostream>
+#include <optional>
 #include <stdexcept>
 #include <utility>
 
@@ -48,6 +50,11 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
     history.reserve(num_epochs);
 
     for (std::size_t epoch = 0; epoch < num_epochs; epoch++) {
+
+        if (completed_epochs_ == std::numeric_limits<std::uint64_t>::max()) {
+            throw std::overflow_error("Completed epoch counter overflow");
+        }
+
         const double current_lr = optim_.learningRate();
 
         MetricResults results = trainEpoch(train_loader);
@@ -92,6 +99,8 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
         }
 
         history.push_back(std::move(results));
+        completed_epochs_ += 1;
+
         if (early_stopping_ && early_stopping_->shouldStop()) {
             if (config_.verbose) {
                 std::cout << "Early stopping triggered\n";
@@ -106,6 +115,52 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
         }
     }
     return history;
+}
+
+TrainingCheckpoint Trainer::stateDict() const {
+    TrainingCheckpoint checkpoint;
+    checkpoint.epoch = completed_epochs_;
+    checkpoint.model = model_.stateDict();
+    checkpoint.optimizer = optim_.stateDict();
+    if (scheduler_) {
+        checkpoint.scheduler = scheduler_->stateDict();
+    } else if (plateau_scheduler_) {
+        checkpoint.scheduler = plateau_scheduler_->stateDict();
+    }
+    return checkpoint;
+}
+
+void Trainer::loadStateDict(const TrainingCheckpoint& checkpoint) {
+    const bool has_scheduler = scheduler_ != nullptr || plateau_scheduler_ != nullptr;
+
+    if (checkpoint.scheduler.has_value() != has_scheduler) {
+        throw std::invalid_argument("Mismatch between checkpoint and trainer schedulers");
+    }
+
+    if (checkpoint.scheduler) {
+        const auto current_state =
+            scheduler_ ? scheduler_->stateDict() : plateau_scheduler_->stateDict();
+
+        if (checkpoint.scheduler->type != current_state.type) {
+            throw std::invalid_argument("Mismatch between checkpoint and trainer scheduler types");
+        }
+    }
+
+    model_.loadStateDict(checkpoint.model);
+    optim_.loadStateDict(checkpoint.optimizer);
+
+    if (scheduler_) {
+        scheduler_->loadStateDict(*checkpoint.scheduler);
+    } else if (plateau_scheduler_) {
+        plateau_scheduler_->loadStateDict(*checkpoint.scheduler);
+    }
+
+    completed_epochs_ = checkpoint.epoch;
+    best_state_.reset();
+}
+
+std::uint64_t Trainer::completedEpochs() const noexcept {
+    return completed_epochs_;
 }
 
 MetricResults Trainer::trainEpoch(DataLoader& loader) {

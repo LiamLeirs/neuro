@@ -60,6 +60,12 @@ public:
 
     void clearCheckpoint() noexcept;
 
+    TrainingCheckpoint stateDict() const;
+
+    void loadStateDict(const TrainingCheckpoint& checkpoint);
+
+    std::uint64_t completedEpochs() const noexcept;
+
 private:
     nn::Module& model_;
     Optimizer& optim_;
@@ -95,6 +101,8 @@ private:
     ModelCheckpoint* model_checkpoint_ = nullptr;
 
     std::string checkpoint_monitor_;
+
+    std::uint64_t completed_epochs_ = 0;
 };
 
 } // namespace neuro
