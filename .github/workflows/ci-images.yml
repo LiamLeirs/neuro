@@ -45,6 +45,8 @@ jobs:
           file: ./docker/cpu.Dockerfile
           push: true
           tags: ghcr.io/liamleirs/neuro-ci-cpu:af3.10.0-v1
+          cache-from: type=gha,scope=neuro-ci-cpu
+          cache-to: type=gha,mode=max,scope=neuro-ci-cpu
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
 
@@ -75,5 +77,7 @@ jobs:
           file: ./docker/cuda.Dockerfile
           push: true
           tags: ghcr.io/liamleirs/neuro-ci-cuda:af3.10.0-v1
+          cache-from: type=gha,scope=neuro-ci-cuda
+          cache-to: type=gha,mode=max,scope=neuro-ci-cuda
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}

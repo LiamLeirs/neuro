@@ -11,6 +11,7 @@ RUN apt-get update && apt-get install -y \
     liblapacke-dev \
     libfftw3-dev \
     libfreeimage-dev \
+    libspdlog-dev \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /tmp
