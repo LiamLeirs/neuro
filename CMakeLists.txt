@@ -63,6 +63,7 @@ add_library(neuro
     src/data/transforms/RandomCrop.cpp
     src/nn/Module.cpp
     src/Serialization.cpp
+    src/models/blocks/ResidualBlock.cpp
 )
 
 add_library(Neuro::Neuro ALIAS neuro)

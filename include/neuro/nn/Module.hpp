@@ -14,6 +14,7 @@ using StateDict = std::map<std::string, Tensor>;
 class Module {
 public:
     virtual Tensor forward(const Tensor& input) const = 0;
+
     Tensor operator()(const Tensor& input) const {
         return forward(input);
     };
