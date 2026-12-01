@@ -61,6 +61,12 @@ add_executable(neuro_tests
     test_progress_bar.cpp
 )
 
+if(NEURO_ENABLE_CUDNN)
+    target_sources(neuro_tests PRIVATE
+        test_cudnn_conv2d.cpp
+    )
+endif()
+
 target_precompile_headers(neuro_tests PRIVATE
     <gtest/gtest.h>
     <arrayfire.h>

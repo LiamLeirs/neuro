@@ -22,6 +22,12 @@ void check(cudnnStatus_t status) {
     }
 }
 
+void check(cudaError_t status) {
+    if (status != cudaSuccess) {
+        throw std::runtime_error(std::string("CUDA error: ") + cudaGetErrorString(status));
+    }
+}
+
 class Handle {
 public:
     Handle() {
@@ -171,5 +177,62 @@ private:
 };
 
 } // namespace
+
+af::array conv2d(const af::array& input, const af::array& weights, int stride, int padding,
+                 int dilation) {
+    if (input.isempty() || weights.isempty()) {
+        throw std::invalid_argument("Expected non-empty arrays");
+    }
+
+    if (input.type() != f32 || weights.type() != f32) {
+        throw std::invalid_argument("Expected FP32 arrays");
+    }
+
+    const auto input_shape = input.dims();
+    const auto weight_shape = weights.dims();
+
+    Handle handle;
+
+    TensorDescriptor input_desc(input_shape[0], input_shape[1], input_shape[2], input_shape[3]);
+
+    FilterDescriptor filter_desc(weight_shape[0], weight_shape[1], weight_shape[2],
+                                 weight_shape[3]);
+
+    ConvolutionDescriptor conv_desc(stride, padding, dilation);
+
+    int n, c, h, w;
+
+    check(cudnnGetConvolution2dForwardOutputDim(conv_desc.get(), input_desc.get(),
+                                                filter_desc.get(), &n, &c, &h, &w));
+
+    TensorDescriptor output_desc(n, c, h, w);
+
+    const af::array reordered_input = af::reorder(input, 3, 2, 1, 0);
+
+    const af::array reordered_weights = af::reorder(weights, 3, 2, 1, 0);
+
+    af::array output = af::constant(0, w, h, c, n, f32);
+
+    const float alpha = 1.0f;
+    const float beta = 0.0f;
+
+    const auto stream = afcu::getStream(af::getDevice());
+
+    {
+        DevicePointer input_ptr(reordered_input);
+        DevicePointer weight_ptr(reordered_weights);
+        DevicePointer output_ptr(output);
+
+        const auto status = cudnnConvolutionForward(
+            handle.get(), &alpha, input_desc.get(), input_ptr.get(), filter_desc.get(),
+            weight_ptr.get(), conv_desc.get(), CUDNN_CONVOLUTION_FWD_ALGO_IMPLICIT_GEMM, nullptr, 0,
+            &beta, output_desc.get(), output_ptr.get());
+
+        check(cudaStreamSynchronize(stream));
+        check(status);
+    }
+
+    return af::reorder(output, 3, 2, 1, 0);
+}
 
 } // namespace neuro::detail::cudnn
