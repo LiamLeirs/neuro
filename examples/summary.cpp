@@ -1,21 +1,29 @@
 #include "neuro/nn/Summary.hpp"
 
-#include "neuro/models/blocks/ResidualBlock.hpp"
-
-#include <iostream>
+#include "neuro/models/ResNet.hpp"
 
 int main() {
     using namespace neuro;
 
-    std::cout << "\nIdentity shortcut:\n\n";
+    {
+        models::ResNet18 model(1000);
+        nn::summary(model);
+    }
 
-    models::blocks::ResidualBlock identity(64);
-    nn::summary(identity);
+    {
+        models::ResNet18 model(10, models::ResNetStem::CIFAR);
+        nn::summary(model);
+    }
 
-    std::cout << "\nProjection shortcut:\n\n";
+    {
+        models::ResNet34 model(1000);
+        nn::summary(model);
+    }
 
-    models::blocks::ResidualBlock projection(64, 128, 2);
-    nn::summary(projection);
+    {
+        models::ResNet34 model(10, models::ResNetStem::CIFAR);
+        nn::summary(model);
+    }
 
     return 0;
 }
