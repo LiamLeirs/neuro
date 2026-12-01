@@ -26,6 +26,10 @@
 #include <utility>
 #include <vector>
 
+#if NEURO_HAS_CUDNN
+#include "neuro/detail/CudnnConv2D.hpp"
+#endif
+
 namespace neuro {
 
 namespace {
@@ -608,12 +612,43 @@ Tensor Tensor::conv2d(const Tensor& weights, int stride, int padding, int dilati
         throw std::invalid_argument("Effective kernel exceeds padded input dimensions");
     }
 
+    auto input_parent = impl_;
+    auto weight_parent = weights.impl_;
+
+#if NEURO_HAS_CUDNN
+    // Use cuDNN for supported FP32 convolutions.
+    if (data().type() == f32 && weights.data().type() == f32) {
+        const af::array input = data();
+        const af::array filters = weights.data();
+
+        const af::array output = detail::cudnn::conv2d(input, filters, stride, padding, dilation);
+
+        return makeResult(output, {input_parent, weight_parent},
+                          [input_parent, weight_parent, input, filters, input_shape, weight_shape,
+                           stride, padding, dilation](const af::array& grad) {
+                              // Propagate gradients to the input.
+                              if (input_parent->requires_grad_) {
+                                  const af::array input_grad = detail::cudnn::conv2dBackwardData(
+                                      grad, filters, input_shape, stride, padding, dilation);
+
+                                  input_parent->grad_ += input_grad;
+                              }
+
+                              // Propagate gradients to the weights.
+                              if (weight_parent->requires_grad_) {
+                                  const af::array weight_grad = detail::cudnn::conv2dBackwardFilter(
+                                      grad, input, weight_shape, stride, padding, dilation);
+
+                                  weight_parent->grad_ += weight_grad;
+                              }
+                          });
+    }
+#endif
+
+    // ArrayFire fallback.
     const af::dim4 stride_dims(stride, stride);
     const af::dim4 padding_dims(padding, padding);
     const af::dim4 dilation_dims(dilation, dilation);
-
-    auto input_parent = impl_;
-    auto weight_parent = weights.impl_;
 
     // Convert Neuro's NCHW layout to ArrayFire's WHCN layout.
     const af::array input = af::reorder(data(), 3, 2, 1, 0);
@@ -647,8 +682,9 @@ Tensor Tensor::conv2d(const Tensor& weights, int stride, int padding, int dilati
                                   reordered_grad, input, filters, result, stride_dims, padding_dims,
                                   dilation_dims, AF_CONV_GRADIENT_FILTER);
 
-                              // Undo the forward kernel reversal and layout conversion.
+                              // Undo kernel reversal and layout conversion.
                               weight_grad = af::flip(af::flip(weight_grad, 0), 1);
+
                               weight_parent->grad_ += af::reorder(weight_grad, 3, 2, 1, 0);
                           }
                       });

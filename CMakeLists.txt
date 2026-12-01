@@ -101,7 +101,6 @@ add_library(neuro
     src/models/blocks/ResidualBlock.cpp
     src/nn/Summary.cpp
     src/models/ResNet.cpp
-    src/detail/CudnnConv2D.cpp
 )
 
 add_library(Neuro::Neuro ALIAS neuro)
