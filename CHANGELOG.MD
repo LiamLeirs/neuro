@@ -7,6 +7,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-01
+
+Model architecture, persistence and GPU performance improvements.
+
+### Added
+
+- Custom neural network module composition with recursive parameter, buffer and submodule registration.
+- Hierarchical named parameter and buffer traversal.
+- Residual blocks and ResNet18 with support for CIFAR-10 image classification.
+- Hierarchical model summaries with parameter and buffer counts.
+- Model state serialization and deserialization.
+- Optimizer state serialization and training checkpoints.
+- Best-model checkpoint selection based on validation metrics.
+- Configurable training verbosity with silent, epoch and batch-level output.
+- Batch progress reporting with loss, throughput, elapsed time and estimated remaining time.
+- Configurable training and evaluation phase profiling.
+- Per-epoch profiling history with detailed execution time breakdowns.
+- Optional native cuDNN acceleration for FP32 convolution forward and backward operations.
+- cuDNN convolution algorithm selection, caching and reusable workspace management.
+- Configurable cuDNN support through the `NEURO_ENABLE_CUDNN` CMake option.
+- Convolution microbenchmarks and ResNet18 profiling mode.
+- ResNet18 CIFAR-10 training example with validation, checkpointing and training curve visualization.
+- Unit tests for module composition, residual networks, serialization, checkpointing, profiling and cuDNN convolution.
+- Prebuilt CPU and CUDA CI dependency images published to GitHub Container Registry.
+- Manually triggered dependency image workflow with independent CPU and CUDA image builds and Docker Buildx layer caching.
+- Persistent backend-specific compiler caching through ccache and GitHub Actions.
+
+### Changed
+
+- Extended the module system to support nested neural network architectures.
+- Improved Adam and AdamW performance through explicit optimizer state materialization.
+- Improved CIFAR-10 test accuracy from 84.09% to 92.50% in local training runs using ResNet18.
+- Achieved a 9.59× training speedup in a controlled ResNet18 profiling benchmark using native cuDNN convolution compared with the standard ArrayFire convolution backend.
+- Extended the installed CMake package to resolve optional cuDNN dependencies.
+- Made the unit test suite independent of external MNIST and CIFAR-10 datasets.
+- Removed dataset downloads from CI dependency images.
+- Updated CI to build Neuro inside prebuilt dependency images using Ninja and parallel compilation.
+- Updated CPU CI to execute the GoogleTest binary directly.
+- Enabled automatic cancellation of superseded CI runs.
+- Expanded documentation to cover model architecture, persistence, profiling, GPU acceleration and CI infrastructure.
+
+### Fixed
+
+- Fixed a rare random crop boundary error caused by ArrayFire's random number generator returning exactly `1.0f`, producing an out-of-range crop offset.
+
 ## [0.3.0] - 2026-11-28
 
 Training utilities, regularization and improved generalization.
