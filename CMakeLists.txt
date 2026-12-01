@@ -9,6 +9,7 @@ set_property(CACHE NEURO_BACKEND PROPERTY STRINGS CUDA CPU)
 option(NEURO_BUILD_EXAMPLES "Build Neuro examples" OFF)
 option(NEURO_BUILD_TESTS "Build Neuro unit tests" OFF)
 option(NEURO_ENABLE_CUDNN "Enable cuDNN acceleration" OFF)
+option(NEURO_BUILD_BENCHMARKS "Build Neuro benchmarks" OFF)
 
 # Dependencies
 find_package(ArrayFire REQUIRED)
