@@ -77,6 +77,8 @@ void AdamBase::stepImpl(bool decoupled_weight_decay) {
 
         data(parameters_[i]) -= lr_ * m_t / (af::sqrt(v_t) + eps_);
     }
+
+    materializeState();
 }
 
 void AdamBase::materializeState() const {
