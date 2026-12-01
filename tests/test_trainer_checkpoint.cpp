@@ -1,15 +1,16 @@
-#include "neuro/Trainer.hpp"
+#include "fixtures/TemporaryDirectory.hpp"
 #include "neuro/Serialization.hpp"
+#include "neuro/Trainer.hpp"
 #include "neuro/data/TensorDataset.hpp"
 #include "neuro/nn/Linear.hpp"
 #include "neuro/nn/loss/MSELoss.hpp"
 #include "neuro/optim/AdamW.hpp"
-#include "neuro/optim/StepLR.hpp"
 #include "neuro/optim/ExponentialLR.hpp"
-#include "fixtures/TemporaryDirectory.hpp"
-#include <gtest/gtest.h>
+#include "neuro/optim/StepLR.hpp"
+
 #include <arrayfire.h>
 #include <cstdint>
+#include <gtest/gtest.h>
 #include <limits>
 #include <stdexcept>
 #include <vector>
@@ -55,12 +56,14 @@ protected:
     nn::Linear model{1, 1};
     nn::MSELoss criterion;
     AdamW optim{model.parameters(), 0.01};
-    Trainer trainer{model, optim, criterion, TrainerConfig{.verbose = false}};
+    Trainer trainer{model, optim, criterion, TrainerConfig{.verbosity = Verbosity::Silent}};
 };
 class ConstantMetric : public metrics::Metric {
 public:
     void update(const Tensor&, const Tensor&) override {}
-    double compute() const override { return 1.0; }
+    double compute() const override {
+        return 1.0;
+    }
     void reset() override {}
 };
 } // namespace
@@ -188,7 +191,8 @@ TEST_F(TrainerCheckpointIntegration, ResumesDeterministicTrainingFromFile) {
     nn::Linear resumed_model(1, 1);
     AdamW resumed_optim(resumed_model.parameters(), 0.1);
     StepLR resumed_scheduler(resumed_optim, 7, 0.9);
-    Trainer resumed(resumed_model, resumed_optim, criterion, TrainerConfig{.verbose = false});
+    Trainer resumed(resumed_model, resumed_optim, criterion,
+                    TrainerConfig{.verbosity = Verbosity::Silent});
     resumed.setScheduler(resumed_scheduler);
     resumed.loadStateDict(loadCheckpoint(path));
     expectState(resumed.stateDict(), trainer.stateDict());

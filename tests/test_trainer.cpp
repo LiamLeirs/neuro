@@ -115,7 +115,7 @@ protected:
     nn::MSELoss criterion;
     SGD optim{model.parameters(), 0.01};
 
-    Trainer trainer{model, optim, criterion, TrainerConfig{.verbose = false}};
+    Trainer trainer{model, optim, criterion, TrainerConfig{.verbosity = Verbosity::Silent}};
 
     // Copies parameter values to CPU memory.
     std::vector<std::vector<float>> snapshotParameters() {
@@ -180,6 +180,26 @@ protected:
 
         return snapshots;
     }
+};
+
+class ScopedOutputCapture {
+public:
+    ScopedOutputCapture() : previous_(std::cout.rdbuf(stream_.rdbuf())) {}
+
+    ~ScopedOutputCapture() {
+        std::cout.rdbuf(previous_);
+    }
+
+    ScopedOutputCapture(const ScopedOutputCapture&) = delete;
+    ScopedOutputCapture& operator=(const ScopedOutputCapture&) = delete;
+
+    std::string str() const {
+        return stream_.str();
+    }
+
+private:
+    std::ostringstream stream_;
+    std::streambuf* previous_;
 };
 
 } // namespace
@@ -515,7 +535,7 @@ TEST_F(TrainerTest, EvaluationDisablesGradModeDuringLoss) {
         return criterion(predictions, targets);
     };
 
-    Trainer checking_trainer(model, optim, checking_loss, {.verbose = false});
+    Trainer checking_trainer(model, optim, checking_loss, {.verbosity = Verbosity::Silent});
 
     checking_trainer.evaluate(loader);
 
@@ -553,7 +573,7 @@ TEST_F(TrainerTest, EvaluationRestoresGradModeAfterException) {
         throw std::runtime_error("Loss failed");
     };
 
-    Trainer throwing_trainer(model, optim, throwing_loss, {.verbose = false});
+    Trainer throwing_trainer(model, optim, throwing_loss, {.verbosity = Verbosity::Silent});
 
     bool previous = GradMode::isEnabled();
 
@@ -578,7 +598,7 @@ TEST_F(TrainerTest, SilentModeProducesNoOutput) {
 }
 
 TEST_F(TrainerTest, VerboseModePrintsEpochResults) {
-    Trainer verbose_trainer(model, optim, criterion, {.verbose = true});
+    Trainer verbose_trainer(model, optim, criterion, {.verbosity = Verbosity::Epoch});
 
     testing::internal::CaptureStdout();
 
@@ -592,7 +612,7 @@ TEST_F(TrainerTest, VerboseModePrintsEpochResults) {
 }
 
 TEST_F(TrainerTest, VerboseModePrintsRegisteredMetrics) {
-    Trainer verbose_trainer(model, optim, criterion, {.verbose = true});
+    Trainer verbose_trainer(model, optim, criterion, {.verbosity = Verbosity::Epoch});
 
     verbose_trainer.addMetric<SampleCountMetric>("samples");
 
@@ -606,7 +626,7 @@ TEST_F(TrainerTest, VerboseModePrintsRegisteredMetrics) {
 }
 
 TEST_F(TrainerTest, EvaluationDoesNotPrint) {
-    Trainer verbose_trainer(model, optim, criterion, {.verbose = true});
+    Trainer verbose_trainer(model, optim, criterion, {.verbosity = Verbosity::Epoch});
 
     testing::internal::CaptureStdout();
 
@@ -680,7 +700,7 @@ TEST_F(TrainerTest, ValidationSwitchesModelAndGradientModes) {
         return criterion(predictions, targets);
     };
 
-    Trainer checking_trainer(model, optim, checking_loss, {.verbose = false});
+    Trainer checking_trainer(model, optim, checking_loss, {.verbosity = Verbosity::Silent});
 
     checking_trainer.fit(loader, loader, 2);
 
@@ -1285,7 +1305,7 @@ TEST_F(TrainerTest, EarlyStoppingRestoresParametersAndBuffers) {
 
     SGD optimizer(network.parameters(), 0.01);
 
-    Trainer local_trainer(network, optimizer, criterion, {.verbose = false});
+    Trainer local_trainer(network, optimizer, criterion, {.verbosity = Verbosity::Silent});
 
     local_trainer.addMetric<ConfigurableMetric>("score", 1.0);
 
@@ -1529,7 +1549,7 @@ TEST_F(TrainerCheckpointTest, ValidatesCheckpointEvenWhenAlreadyStopped) {
 }
 
 TEST_F(TrainerCheckpointTest, LogsSuccessfulCheckpointOnly) {
-    Trainer verbose_trainer(model, optim, criterion, {.verbose = true});
+    Trainer verbose_trainer(model, optim, criterion, {.verbosity = Verbosity::Epoch});
 
     verbose_trainer.addMetric<ConfigurableMetric>("score", 1.0);
 
@@ -1548,4 +1568,192 @@ TEST_F(TrainerCheckpointTest, LogsSuccessfulCheckpointOnly) {
     ASSERT_NE(first, std::string::npos);
 
     EXPECT_EQ(output.find(message, first + message.size()), std::string::npos);
+}
+
+// ============================================================
+// Batch progress reporting
+// ============================================================
+
+TEST_F(TrainerTest, BatchVerbosityDisplaysTrainingProgress) {
+    trainer.setVerbosity(Verbosity::Batch);
+
+    ScopedOutputCapture capture;
+
+    auto history = trainer.fit(loader, 1);
+
+    const auto output = capture.str();
+
+    ASSERT_EQ(history.size(), 1u);
+
+    EXPECT_NE(output.find("Epoch 1/1 Training 0/3"), std::string::npos);
+
+    EXPECT_NE(output.find("Epoch 1/1 Training 3/3"), std::string::npos);
+
+    EXPECT_NE(output.find("100.0%"), std::string::npos);
+
+    EXPECT_NE(output.find("Epoch [1/1]"), std::string::npos);
+}
+
+TEST_F(TrainerTest, BatchVerbosityDisplaysValidationProgress) {
+    trainer.setVerbosity(Verbosity::Batch);
+
+    ScopedOutputCapture capture;
+
+    auto history = trainer.fit(loader, loader, 1);
+
+    const auto output = capture.str();
+
+    ASSERT_EQ(history.size(), 1u);
+
+    EXPECT_NE(output.find("Epoch 1/1 Training 3/3"), std::string::npos);
+
+    EXPECT_NE(output.find("Epoch 1/1 Validation 3/3"), std::string::npos);
+
+    EXPECT_TRUE(history.front().contains("val_loss"));
+}
+
+TEST_F(TrainerTest, BatchVerbosityDisplaysStandaloneEvaluation) {
+    trainer.setVerbosity(Verbosity::Batch);
+
+    ScopedOutputCapture capture;
+
+    const auto results = trainer.evaluate(loader);
+    const auto output = capture.str();
+
+    EXPECT_NE(output.find("Evaluation 3/3"), std::string::npos);
+
+    EXPECT_NE(output.find("100.0%"), std::string::npos);
+
+    EXPECT_EQ(output.find("Epoch ["), std::string::npos);
+
+    EXPECT_TRUE(results.contains("loss"));
+}
+
+TEST_F(TrainerTest, BatchVerbosityDisplaysLossAndThroughput) {
+    trainer.setVerbosity(Verbosity::Batch);
+
+    ScopedOutputCapture capture;
+
+    trainer.fit(loader, 1);
+
+    const auto output = capture.str();
+
+    EXPECT_NE(output.find("Loss:"), std::string::npos);
+
+    EXPECT_NE(output.find("samples/s"), std::string::npos);
+
+    EXPECT_NE(output.find("ETA:"), std::string::npos);
+}
+
+TEST_F(TrainerTest, EpochVerbosityDoesNotDisplayBatchProgress) {
+    trainer.setVerbosity(Verbosity::Epoch);
+
+    ScopedOutputCapture capture;
+
+    trainer.fit(loader, loader, 1);
+
+    const auto output = capture.str();
+
+    EXPECT_NE(output.find("Epoch [1/1]"), std::string::npos);
+
+    EXPECT_EQ(output.find("Training 3/3"), std::string::npos);
+
+    EXPECT_EQ(output.find("Validation 3/3"), std::string::npos);
+
+    EXPECT_EQ(output.find("samples/s"), std::string::npos);
+}
+
+TEST_F(TrainerTest, SilentVerbositySuppressesAllProgress) {
+    trainer.setVerbosity(Verbosity::Silent);
+
+    ScopedOutputCapture capture;
+
+    trainer.fit(loader, loader, 1);
+    trainer.evaluate(loader);
+
+    EXPECT_TRUE(capture.str().empty());
+}
+
+TEST_F(TrainerTest, VerbosityCanBeChangedBetweenFits) {
+    {
+        trainer.setVerbosity(Verbosity::Batch);
+
+        ScopedOutputCapture capture;
+
+        trainer.fit(loader, 1);
+
+        EXPECT_NE(capture.str().find("Training 3/3"), std::string::npos);
+    }
+
+    {
+        trainer.setVerbosity(Verbosity::Silent);
+
+        ScopedOutputCapture capture;
+
+        trainer.fit(loader, 1);
+
+        EXPECT_TRUE(capture.str().empty());
+    }
+
+    {
+        trainer.setVerbosity(Verbosity::Epoch);
+
+        ScopedOutputCapture capture;
+
+        trainer.fit(loader, 1);
+
+        EXPECT_NE(capture.str().find("Epoch [1/1]"), std::string::npos);
+
+        EXPECT_EQ(capture.str().find("Training 3/3"), std::string::npos);
+    }
+}
+
+TEST_F(TrainerTest, BatchVerbosityWithZeroEpochsProducesNoOutput) {
+    trainer.setVerbosity(Verbosity::Batch);
+
+    ScopedOutputCapture capture;
+
+    auto history = trainer.fit(loader, loader, 0);
+
+    EXPECT_TRUE(history.empty());
+    EXPECT_TRUE(capture.str().empty());
+}
+
+TEST_F(TrainerTest, VerbosityDoesNotChangeEvaluationResults) {
+    trainer.addMetric<SampleCountMetric>("samples");
+
+    trainer.setVerbosity(Verbosity::Silent);
+    const auto silent_results = trainer.evaluate(loader);
+
+    trainer.setVerbosity(Verbosity::Epoch);
+    const auto epoch_results = trainer.evaluate(loader);
+
+    trainer.setVerbosity(Verbosity::Batch);
+
+    ScopedOutputCapture capture;
+
+    const auto batch_results = trainer.evaluate(loader);
+
+    EXPECT_EQ(silent_results, epoch_results);
+    EXPECT_EQ(silent_results, batch_results);
+}
+
+TEST_F(TrainerTest, VerbosityDoesNotChangeTrainingResults) {
+    const auto initial_state = trainer.stateDict();
+
+    trainer.setVerbosity(Verbosity::Silent);
+
+    const auto silent_history = trainer.fit(loader, 2);
+    const auto silent_parameters = snapshotParameters();
+
+    trainer.loadStateDict(initial_state);
+    trainer.setVerbosity(Verbosity::Batch);
+
+    ScopedOutputCapture capture;
+
+    const auto batch_history = trainer.fit(loader, 2);
+    const auto batch_parameters = snapshotParameters();
+
+    EXPECT_EQ(silent_history, batch_history);
+    EXPECT_EQ(silent_parameters, batch_parameters);
 }

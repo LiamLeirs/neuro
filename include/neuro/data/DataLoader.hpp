@@ -33,6 +33,13 @@ public:
         return Iterator(*this, dataset_.size());
     }
 
+    std::size_t numBatches() const {
+        const auto num_samples = dataset_.size();
+        const auto batch_size = static_cast<std::size_t>(batch_size_);
+
+        return num_samples / batch_size + (num_samples % batch_size != 0);
+    }
+
 private:
     std::mt19937 rng_;
     std::vector<std::size_t> sample_indices_;

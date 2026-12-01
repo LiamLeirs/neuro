@@ -58,6 +58,7 @@ add_executable(neuro_tests
     test_residual_block.cpp
     test_model_summary.cpp
     test_resnet.cpp
+    test_progress_bar.cpp
 )
 
 target_precompile_headers(neuro_tests PRIVATE

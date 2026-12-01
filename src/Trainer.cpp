@@ -1,6 +1,7 @@
 #include "neuro/Trainer.hpp"
 
 #include "neuro/GradMode.hpp"
+#include "neuro/detail/ProgressBar.hpp"
 #include "neuro/metrics/Mean.hpp"
 #include "neuro/training/TrainingCheckpoint.hpp"
 
@@ -57,11 +58,16 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
 
         const double current_lr = optim_.learningRate();
 
-        MetricResults results = trainEpoch(train_loader);
+        const std::string epoch_label =
+            "Epoch " + std::to_string(epoch + 1) + "/" + std::to_string(num_epochs);
+
+        MetricResults results = trainEpoch(train_loader, epoch_label + " Training");
+
         results["lr"] = current_lr;
 
         if (val_loader) {
-            MetricResults val_results = evaluate(*val_loader);
+            MetricResults val_results = evaluateImpl(*val_loader, epoch_label + " Validation");
+
             for (const auto& [name, value] : val_results) {
                 results["val_" + name] = value;
             }
@@ -86,7 +92,7 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
             }
         }
 
-        if (config_.verbose) {
+        if (config_.verbosity != Verbosity::Silent) {
             std::cout << "Epoch [" << epoch + 1 << "/" << num_epochs << "]";
             for (const auto& [name, value] : results) {
                 std::cout << " - " << name << ": " << value << " ";
@@ -102,12 +108,12 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
         completed_epochs_ += 1;
 
         if (early_stopping_ && early_stopping_->shouldStop()) {
-            if (config_.verbose) {
+            if (config_.verbosity != Verbosity::Silent) {
                 std::cout << "Early stopping triggered\n";
             }
             if (restore_best_weights_ && best_state_) {
                 model_.loadStateDict(*best_state_);
-                if (config_.verbose) {
+                if (config_.verbosity != Verbosity::Silent) {
                     std::cout << "Restored best model weights\n";
                 }
             }
@@ -163,12 +169,21 @@ std::uint64_t Trainer::completedEpochs() const noexcept {
     return completed_epochs_;
 }
 
-MetricResults Trainer::trainEpoch(DataLoader& loader) {
+MetricResults Trainer::trainEpoch(DataLoader& loader, const std::string& label) {
     model_.train();
 
     metrics::Mean mean;
-
     resetMetrics();
+
+    std::optional<detail::ProgressBar> progress;
+
+    std::size_t completed_batches = 0;
+    std::size_t processed_samples = 0;
+
+    if (config_.verbosity == Verbosity::Batch) {
+        progress.emplace(label, loader.numBatches());
+        progress->update(0);
+    }
 
     for (auto [x, y] : loader) {
         optim_.zeroGrad();
@@ -183,16 +198,29 @@ MetricResults Trainer::trainEpoch(DataLoader& loader) {
 
         mean.update(loss, batch_size);
         updateMetrics(output, y);
+
+        if (progress) {
+            processed_samples += batch_size;
+
+            progress->update(++completed_batches, processed_samples, mean.compute());
+        }
     }
 
     auto results = computeMetrics();
-
     results["loss"] = mean.compute();
+
+    if (progress) {
+        progress->finish();
+    }
 
     return results;
 }
 
 MetricResults Trainer::evaluate(DataLoader& loader) {
+    return evaluateImpl(loader, "Evaluation");
+}
+
+MetricResults Trainer::evaluateImpl(DataLoader& loader, const std::string& label) {
     model_.eval();
 
     metrics::Mean mean;
@@ -200,19 +228,41 @@ MetricResults Trainer::evaluate(DataLoader& loader) {
 
     resetMetrics();
 
+    std::optional<detail::ProgressBar> progress;
+
+    std::size_t completed_batches = 0;
+    std::size_t processed_samples = 0;
+
+    if (config_.verbosity == Verbosity::Batch) {
+        progress.emplace(label, loader.numBatches());
+        progress->update(0);
+    }
+
     for (auto [x, y] : loader) {
         const std::size_t batch_size = x.shape()[0];
+
         Tensor output = model_(x);
         Tensor loss = criterion_(output, y);
+
         mean.update(loss, batch_size);
         updateMetrics(output, y);
-    }
-    auto results = computeMetrics();
 
+        if (progress) {
+            processed_samples += batch_size;
+
+            progress->update(++completed_batches, processed_samples, mean.compute());
+        }
+    }
+
+    auto results = computeMetrics();
     results["loss"] = mean.compute();
 
+    if (progress) {
+        progress->finish();
+    }
+
     return results;
-};
+}
 
 void Trainer::addMetric(std::string metric_name, std::unique_ptr<metrics::Metric> metric) {
     if (metric_name.empty() || !metric) {

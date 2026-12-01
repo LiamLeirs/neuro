@@ -10,8 +10,9 @@
 /.vscode/
 /.cache/
 
-# Datasets
+# Datasets & results
 /data/
+/results/
 
 # Model checkpoints
 /checkpoints/

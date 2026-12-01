@@ -23,8 +23,10 @@ using MetricResults = std::map<std::string, double>;
 using TrainingHistory = std::vector<MetricResults>;
 using LossFunction = std::function<Tensor(const Tensor&, const Tensor&)>;
 
+enum class Verbosity { Silent, Epoch, Batch };
+
 struct TrainerConfig {
-    bool verbose = true;
+    Verbosity verbosity = Verbosity::Epoch;
 };
 
 class Trainer {
@@ -46,6 +48,10 @@ public:
     }
 
     void setScheduler(LRScheduler& scheduler);
+
+    void setVerbosity(Verbosity verbosity) noexcept {
+        config_.verbosity = verbosity;
+    }
 
     void setScheduler(ReduceLROnPlateau& scheduler, std::string monitor = "val_loss");
 
@@ -77,7 +83,9 @@ private:
 
     void resetMetrics();
 
-    MetricResults trainEpoch(DataLoader& loader);
+    MetricResults trainEpoch(DataLoader& loader, const std::string& label);
+
+    MetricResults evaluateImpl(DataLoader& loader, const std::string& label);
 
     void updateMetrics(const Tensor& predictions, const Tensor& targets);
 

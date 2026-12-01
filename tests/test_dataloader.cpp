@@ -332,3 +332,60 @@ TEST(DataLoaderShuffle, SingleSample) {
 
     EXPECT_EQ(batches, 1);
 }
+
+// ==================== Batch Count ====================
+
+TEST(DataLoader, NumBatchesExactDivision) {
+    auto dataset = makeDataset({{1}, {2}, {3}, {4}}, {{10}, {20}, {30}, {40}});
+
+    const DataLoader loader(dataset, 2);
+
+    EXPECT_EQ(loader.numBatches(), 2u);
+}
+
+TEST(DataLoader, NumBatchesIncompleteFinalBatch) {
+    auto dataset = makeDataset({{1}, {2}, {3}, {4}, {5}}, {{10}, {20}, {30}, {40}, {50}});
+
+    const DataLoader loader(dataset, 2);
+
+    EXPECT_EQ(loader.numBatches(), 3u);
+}
+
+TEST(DataLoader, NumBatchesLargerThanDataset) {
+    auto dataset = makeDataset({{1}, {2}}, {{10}, {20}});
+
+    const DataLoader loader(dataset, 10);
+
+    EXPECT_EQ(loader.numBatches(), 1u);
+}
+
+TEST(DataLoader, NumBatchesWithBatchSizeOne) {
+    auto dataset = makeDataset({{1}, {2}, {3}}, {{10}, {20}, {30}});
+
+    const DataLoader loader(dataset, 1);
+
+    EXPECT_EQ(loader.numBatches(), 3u);
+}
+
+TEST(DataLoader, NumBatchesMatchesActualIteration) {
+    auto dataset = makeDataset({{1}, {2}, {3}, {4}, {5}}, {{10}, {20}, {30}, {40}, {50}});
+
+    for (int batch_size : {1, 2, 3, 5, 10}) {
+        for (bool shuffle : {false, true}) {
+            SCOPED_TRACE(batch_size);
+            SCOPED_TRACE(shuffle);
+
+            DataLoader loader(dataset, batch_size, shuffle);
+
+            for (int epoch = 0; epoch < 2; ++epoch) {
+                std::size_t batches = 0;
+
+                for (auto [x, y] : loader) {
+                    ++batches;
+                }
+
+                EXPECT_EQ(loader.numBatches(), batches);
+            }
+        }
+    }
+}
