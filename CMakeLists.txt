@@ -8,6 +8,7 @@ set_property(CACHE NEURO_BACKEND PROPERTY STRINGS CUDA CPU)
 
 option(NEURO_BUILD_EXAMPLES "Build Neuro examples" OFF)
 option(NEURO_BUILD_TESTS "Build Neuro unit tests" OFF)
+option(NEURO_ENABLE_CUDNN "Enable cuDNN acceleration" OFF)
 
 # Dependencies
 find_package(ArrayFire REQUIRED)
@@ -30,6 +31,40 @@ if(NOT TARGET ${NEURO_ARRAYFIRE_TARGET})
 endif()
 
 message(STATUS "Neuro backend: ${NEURO_BACKEND}")
+
+# Optional cuDNN acceleration
+if(NEURO_ENABLE_CUDNN)
+    if(NOT NEURO_BACKEND STREQUAL "CUDA")
+        message(FATAL_ERROR
+            "cuDNN acceleration requires the CUDA backend."
+        )
+    endif()
+
+    find_package(CUDAToolkit REQUIRED)
+
+    find_path(CUDNN_INCLUDE_DIR
+        NAMES cudnn.h
+        HINTS ${CUDAToolkit_INCLUDE_DIRS}
+        REQUIRED
+    )
+
+    find_library(CUDNN_LIBRARY
+        NAMES cudnn
+        HINTS ${CUDAToolkit_LIBRARY_DIR}
+        REQUIRED
+    )
+    add_library(CUDNN::cudnn UNKNOWN IMPORTED)
+
+    set_target_properties(CUDNN::cudnn PROPERTIES
+        IMPORTED_LOCATION "${CUDNN_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${CUDNN_INCLUDE_DIR}"
+    )
+
+    message(STATUS "cuDNN include directory: ${CUDNN_INCLUDE_DIR}")
+    message(STATUS "cuDNN library: ${CUDNN_LIBRARY}")
+endif()
+
+message(STATUS "Neuro cuDNN acceleration: ${NEURO_ENABLE_CUDNN}")
 
 # Library
 add_library(neuro
@@ -66,6 +101,7 @@ add_library(neuro
     src/models/blocks/ResidualBlock.cpp
     src/nn/Summary.cpp
     src/models/ResNet.cpp
+    src/detail/CudnnConv2D.cpp
 )
 
 add_library(Neuro::Neuro ALIAS neuro)
@@ -89,6 +125,27 @@ target_include_directories(neuro
 target_link_libraries(neuro
     PUBLIC ${NEURO_ARRAYFIRE_TARGET}
 )
+
+if(NEURO_ENABLE_CUDNN)
+    target_sources(neuro PRIVATE
+        src/detail/CudnnConv2D.cpp
+    )
+
+    target_link_libraries(neuro
+        PRIVATE
+            CUDNN::cudnn
+            CUDA::cudart
+            CUDA::cublas
+    )
+
+    target_compile_definitions(neuro
+        PRIVATE NEURO_HAS_CUDNN=1
+    )
+else()
+    target_compile_definitions(neuro
+        PRIVATE NEURO_HAS_CUDNN=0
+    )
+endif()
 
 # Package configuration
 configure_package_config_file(

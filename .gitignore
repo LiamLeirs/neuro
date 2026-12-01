@@ -1,5 +1,7 @@
 # Build artifacts
 /build/
+/build-cudnn/
+/build-arrayfire/
 *.o
 *.so
 *.so.*
@@ -25,3 +27,4 @@
 *.tmp
 *~
 *.svg
+examples/conv2d_benchmark.cpp
