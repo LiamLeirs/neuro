@@ -28,3 +28,4 @@
 *~
 *.svg
 examples/conv2d_benchmark.cpp
+/tmp/

@@ -6,6 +6,7 @@
 #include <af/defines.h>
 #include <af/dim4.hpp>
 #include <af/random.h>
+#include <algorithm>
 #include <arrayfire.h>
 #include <cmath>
 #include <cstddef>
@@ -49,8 +50,9 @@ Tensor RandomCrop::forward(const Tensor& input) const {
     float random_values[2];
     af::randu(2, f32).host(random_values);
 
-    const dim_t y = static_cast<dim_t>(random_values[0] * (max_y + 1));
-    const dim_t x = static_cast<dim_t>(random_values[1] * (max_x + 1));
+    const dim_t y = std::min(static_cast<dim_t>(random_values[0] * (max_y + 1)), max_y);
+
+    const dim_t x = std::min(static_cast<dim_t>(random_values[1] * (max_x + 1)), max_x);
 
     return padded_input.crop({0, y, x, 0}, {dims[0], height_, width_, 1});
 }
@@ -78,8 +80,14 @@ Tensor RandomCrop::forwardBatch(const Tensor& input) const {
         return padded_batch;
     }
 
-    af::array y = af::floor(af::randu(dims[0], f32) * (max_y + 1)).as(s32);
-    af::array x = af::floor(af::randu(dims[0], f32) * (max_x + 1)).as(s32);
+    af::array y =
+        af::min(af::floor(af::randu(dims[0], f32) * (max_y + 1)), static_cast<float>(max_y))
+            .as(s32);
+
+    af::array x =
+        af::min(af::floor(af::randu(dims[0], f32) * (max_x + 1)), static_cast<float>(max_x))
+            .as(s32);
+
     Tensor y_offsets(y);
     Tensor x_offsets(x);
 
