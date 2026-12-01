@@ -1,17 +1,77 @@
 #include "neuro/Trainer.hpp"
 
 #include "neuro/GradMode.hpp"
+#include "neuro/detail/Profiler.hpp"
 #include "neuro/detail/ProgressBar.hpp"
 #include "neuro/metrics/Mean.hpp"
 #include "neuro/training/TrainingCheckpoint.hpp"
 
 #include <cstddef>
+#include <iomanip>
 #include <iostream>
+#include <limits>
 #include <optional>
+#include <sstream>
 #include <stdexcept>
 #include <utility>
 
 namespace neuro {
+
+namespace {
+
+void materializeGradients(const std::vector<Tensor>& parameters) {
+    for (const auto& param : parameters) {
+        if (param.requires_grad() && !param.grad().isempty()) {
+            af::eval(param.grad());
+        }
+    }
+}
+
+void materializeBuffers(const std::vector<std::pair<std::string, Tensor>>& buffers) {
+    for (const auto& [name, buffer] : buffers) {
+        af::eval(buffer.data());
+    }
+}
+
+void printProfile(const std::string& label, const TrainingProfile& profile, bool training) {
+    std::ostringstream out;
+
+    out << '\n' << label << " profile\n";
+    out << std::string(56, '-') << '\n';
+
+    const auto printPhase = [&](const char* name, double duration) {
+        out << std::left << std::setw(24) << name << std::right << std::fixed
+            << std::setprecision(3) << std::setw(12) << duration << "s" << std::setw(9)
+            << std::setprecision(1) << profile.percentage(duration) << "%\n";
+    };
+
+    printPhase("Data loading", profile.data_loading);
+
+    if (training) {
+        printPhase("Zero gradients", profile.zero_grad);
+    }
+
+    printPhase("Forward pass", profile.forward);
+    printPhase("Loss computation", profile.loss);
+
+    if (training) {
+        printPhase("Backward pass", profile.backward);
+        printPhase("Optimizer step", profile.optimizer_step);
+    }
+
+    printPhase("Metrics", profile.metrics);
+
+    out << std::string(56, '-') << '\n';
+
+    out << "Total measured time: " << std::setprecision(3) << profile.total() << "s\n";
+
+    out << "Batches: " << profile.batches << " | Samples: " << profile.samples << '\n';
+
+    std::cout << out.str();
+}
+
+} // namespace
+
 Trainer::Trainer(nn::Module& model, Optimizer& optim, LossFunction criterion, TrainerConfig config)
     : model_(model), optim_(optim), criterion_(std::move(criterion)), config_(config) {
     if (!criterion_) {
@@ -32,6 +92,7 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
                                  std::size_t num_epochs) {
 
     TrainingHistory history;
+    profiling_history_.clear();
 
     if (model_checkpoint_) {
         validateMonitor(checkpoint_monitor_, val_loader != nullptr);
@@ -49,6 +110,9 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
     }
 
     history.reserve(num_epochs);
+    if (config_.profiling) {
+        profiling_history_.reserve(num_epochs);
+    }
 
     for (std::size_t epoch = 0; epoch < num_epochs; epoch++) {
 
@@ -61,12 +125,19 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
         const std::string epoch_label =
             "Epoch " + std::to_string(epoch + 1) + "/" + std::to_string(num_epochs);
 
-        MetricResults results = trainEpoch(train_loader, epoch_label + " Training");
+        EpochProfile epoch_profile;
+        MetricResults results =
+            trainEpoch(train_loader, epoch_label + " Training", epoch_profile.training);
 
         results["lr"] = current_lr;
 
         if (val_loader) {
-            MetricResults val_results = evaluateImpl(*val_loader, epoch_label + " Validation");
+            TrainingProfile validation_profile;
+            MetricResults val_results =
+                evaluateImpl(*val_loader, epoch_label + " Validation", validation_profile);
+            if (config_.profiling) {
+                epoch_profile.validation = validation_profile;
+            }
 
             for (const auto& [name, value] : val_results) {
                 results["val_" + name] = value;
@@ -102,6 +173,16 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
             if (checkpoint_saved) {
                 std::cout << "Saved best model checkpoint\n";
             }
+        }
+
+        if (config_.profiling) {
+            if (config_.verbosity != Verbosity::Silent) {
+                printProfile(epoch_label + " Training", epoch_profile.training, true);
+                if (epoch_profile.validation) {
+                    printProfile(epoch_label + " Validation", *epoch_profile.validation, false);
+                }
+            }
+            profiling_history_.push_back(std::move(epoch_profile));
         }
 
         history.push_back(std::move(results));
@@ -169,11 +250,28 @@ std::uint64_t Trainer::completedEpochs() const noexcept {
     return completed_epochs_;
 }
 
-MetricResults Trainer::trainEpoch(DataLoader& loader, const std::string& label) {
+MetricResults Trainer::trainEpoch(DataLoader& loader, const std::string& label,
+                                  TrainingProfile& profile) {
     model_.train();
 
     metrics::Mean mean;
     resetMetrics();
+
+    detail::Profiler profiler(config_.profiling);
+
+    std::vector<Tensor> parameters;
+    std::vector<std::pair<std::string, Tensor>> buffers;
+
+    if (profiler.enabled()) {
+        parameters = model_.parameters();
+        buffers = model_.namedBuffers();
+
+        optim_.materializeState();
+        materializeBuffers(buffers);
+        materializeGradients(parameters);
+
+        profiler.synchronize();
+    }
 
     std::optional<detail::ProgressBar> progress;
 
@@ -185,19 +283,49 @@ MetricResults Trainer::trainEpoch(DataLoader& loader, const std::string& label) 
         progress->update(0);
     }
 
-    for (auto [x, y] : loader) {
-        optim_.zeroGrad();
+    auto it = loader.begin();
+    const auto end = loader.end();
 
-        Tensor output = model_(x);
-        Tensor loss = criterion_(output, y);
+    for (; it != end; ++it) {
+        auto [x, y] = profiler.measure(
+            profile.data_loading, [&] { return *it; },
+            [](const auto& batch) {
+                af::eval(batch.first.data());
+                af::eval(batch.second.data());
+            });
 
-        loss.backward();
-        optim_.step();
+        profiler.measure(
+            profile.zero_grad, [&] { optim_.zeroGrad(); },
+            [&] { materializeGradients(parameters); });
+
+        Tensor output = profiler.measure(
+            profile.forward, [&] { return model_(x); },
+            [&](const Tensor& output) {
+                af::eval(output.data());
+                materializeBuffers(buffers);
+            });
+
+        Tensor loss = profiler.measure(
+            profile.loss, [&] { return criterion_(output, y); },
+            [](const Tensor& loss) { af::eval(loss.data()); });
+
+        profiler.measure(
+            profile.backward, [&] { loss.backward(); }, [&] { materializeGradients(parameters); });
+
+        profiler.measure(
+            profile.optimizer_step, [&] { optim_.step(); }, [&] { optim_.materializeState(); });
 
         const std::size_t batch_size = x.shape()[0];
 
-        mean.update(loss, batch_size);
-        updateMetrics(output, y);
+        profiler.measure(profile.metrics, [&] {
+            mean.update(loss, batch_size);
+            updateMetrics(output, y);
+        });
+
+        if (profiler.enabled()) {
+            ++profile.batches;
+            profile.samples += batch_size;
+        }
 
         if (progress) {
             processed_samples += batch_size;
@@ -206,8 +334,11 @@ MetricResults Trainer::trainEpoch(DataLoader& loader, const std::string& label) 
         }
     }
 
-    auto results = computeMetrics();
-    results["loss"] = mean.compute();
+    auto results = profiler.measure(profile.metrics, [&] {
+        auto results = computeMetrics();
+        results["loss"] = mean.compute();
+        return results;
+    });
 
     if (progress) {
         progress->finish();
@@ -217,16 +348,36 @@ MetricResults Trainer::trainEpoch(DataLoader& loader, const std::string& label) 
 }
 
 MetricResults Trainer::evaluate(DataLoader& loader) {
-    return evaluateImpl(loader, "Evaluation");
+    last_evaluation_profile_.reset();
+    TrainingProfile profile;
+    auto results = evaluateImpl(loader, "Evaluation", profile);
+
+    if (config_.profiling) {
+        last_evaluation_profile_ = profile;
+        if (config_.verbosity != Verbosity::Silent) {
+            printProfile("Evaluation", profile, false);
+        }
+    }
+
+    return results;
 }
 
-MetricResults Trainer::evaluateImpl(DataLoader& loader, const std::string& label) {
+MetricResults Trainer::evaluateImpl(DataLoader& loader, const std::string& label,
+                                    TrainingProfile& profile) {
     model_.eval();
 
     metrics::Mean mean;
     NoGradGuard guard;
 
     resetMetrics();
+
+    detail::Profiler profiler(config_.profiling);
+
+    if (profiler.enabled()) {
+        optim_.materializeState();
+        materializeBuffers(model_.namedBuffers());
+        profiler.synchronize();
+    }
 
     std::optional<detail::ProgressBar> progress;
 
@@ -238,14 +389,36 @@ MetricResults Trainer::evaluateImpl(DataLoader& loader, const std::string& label
         progress->update(0);
     }
 
-    for (auto [x, y] : loader) {
+    auto it = loader.begin();
+    const auto end = loader.end();
+
+    for (; it != end; ++it) {
+        auto [x, y] = profiler.measure(
+            profile.data_loading, [&] { return *it; },
+            [](const auto& batch) {
+                af::eval(batch.first.data());
+                af::eval(batch.second.data());
+            });
+
         const std::size_t batch_size = x.shape()[0];
 
-        Tensor output = model_(x);
-        Tensor loss = criterion_(output, y);
+        Tensor output = profiler.measure(
+            profile.forward, [&] { return model_(x); },
+            [](const Tensor& output) { af::eval(output.data()); });
 
-        mean.update(loss, batch_size);
-        updateMetrics(output, y);
+        Tensor loss = profiler.measure(
+            profile.loss, [&] { return criterion_(output, y); },
+            [](const Tensor& loss) { af::eval(loss.data()); });
+
+        profiler.measure(profile.metrics, [&] {
+            mean.update(loss, batch_size);
+            updateMetrics(output, y);
+        });
+
+        if (profiler.enabled()) {
+            ++profile.batches;
+            profile.samples += batch_size;
+        }
 
         if (progress) {
             processed_samples += batch_size;
@@ -254,8 +427,11 @@ MetricResults Trainer::evaluateImpl(DataLoader& loader, const std::string& label
         }
     }
 
-    auto results = computeMetrics();
-    results["loss"] = mean.compute();
+    auto results = profiler.measure(profile.metrics, [&] {
+        auto results = computeMetrics();
+        results["loss"] = mean.compute();
+        return results;
+    });
 
     if (progress) {
         progress->finish();

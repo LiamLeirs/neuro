@@ -79,6 +79,15 @@ void AdamBase::stepImpl(bool decoupled_weight_decay) {
     }
 }
 
+void AdamBase::materializeState() const {
+    Optimizer::materializeState();
+
+    for (std::size_t i = 0; i < m_.size(); ++i) {
+        af::eval(m_[i]);
+        af::eval(v_[i]);
+    }
+}
+
 OptimizerState AdamBase::stateDict() const {
     OptimizerState state;
 

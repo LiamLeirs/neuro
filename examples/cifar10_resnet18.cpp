@@ -92,6 +92,7 @@ int main(int argc, char** argv) {
     Trainer trainer(model, optim, criterion);
 
     trainer.setVerbosity(Verbosity::Batch);
+    trainer.setProfiling(true);
 
     trainer.addMetric<metrics::Accuracy>("accuracy");
     trainer.setScheduler(scheduler);

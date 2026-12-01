@@ -33,6 +33,12 @@ public:
         lr_ = lr;
     }
 
+    virtual void materializeState() const {
+        for (const auto& param : parameters_) {
+            af::eval(param.data());
+        }
+    }
+
     virtual OptimizerState stateDict() const = 0;
 
     virtual void loadStateDict(const OptimizerState& state) = 0;

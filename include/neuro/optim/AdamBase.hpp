@@ -1,4 +1,3 @@
-
 #pragma once
 
 #include "neuro/Tensor.hpp"
@@ -14,6 +13,8 @@ class AdamBase : public Optimizer {
 public:
     OptimizerState stateDict() const override;
     void loadStateDict(const OptimizerState& state) override;
+
+    void materializeState() const override;
 
 protected:
     AdamBase(std::vector<Tensor> parameters, double lr, double b1, double b2, double eps,

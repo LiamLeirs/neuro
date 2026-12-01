@@ -9,6 +9,7 @@
 #include "neuro/optim/ReduceLROnPlateau.hpp"
 #include "neuro/training/EarlyStopping.hpp"
 #include "neuro/training/ModelCheckpoint.hpp"
+#include "neuro/training/TrainingProfile.hpp"
 
 #include <cstddef>
 #include <functional>
@@ -27,6 +28,7 @@ enum class Verbosity { Silent, Epoch, Batch };
 
 struct TrainerConfig {
     Verbosity verbosity = Verbosity::Epoch;
+    bool profiling = false;
 };
 
 class Trainer {
@@ -72,6 +74,22 @@ public:
 
     std::uint64_t completedEpochs() const noexcept;
 
+    void setProfiling(bool enabled) noexcept {
+        config_.profiling = enabled;
+    }
+
+    [[nodiscard]] bool profilingEnabled() const noexcept {
+        return config_.profiling;
+    }
+
+    [[nodiscard]] const std::vector<EpochProfile>& profilingHistory() const noexcept {
+        return profiling_history_;
+    }
+
+    [[nodiscard]] const std::optional<TrainingProfile>& lastEvaluationProfile() const noexcept {
+        return last_evaluation_profile_;
+    }
+
 private:
     nn::Module& model_;
     Optimizer& optim_;
@@ -81,11 +99,17 @@ private:
     bool restore_best_weights_ = false;
     std::optional<nn::StateDict> best_state_;
 
+    std::vector<EpochProfile> profiling_history_;
+
+    std::optional<TrainingProfile> last_evaluation_profile_;
+
     void resetMetrics();
 
-    MetricResults trainEpoch(DataLoader& loader, const std::string& label);
+    MetricResults trainEpoch(DataLoader& loader, const std::string& label,
+                             TrainingProfile& profile);
 
-    MetricResults evaluateImpl(DataLoader& loader, const std::string& label);
+    MetricResults evaluateImpl(DataLoader& loader, const std::string& label,
+                               TrainingProfile& profile);
 
     void updateMetrics(const Tensor& predictions, const Tensor& targets);
 

@@ -1,4 +1,3 @@
-
 #include "neuro/GradMode.hpp"
 #include "neuro/Serialization.hpp"
 #include "neuro/Tensor.hpp"
@@ -19,8 +18,11 @@
 #include <cmath>
 #include <filesystem>
 #include <gtest/gtest.h>
+#include <iostream>
 #include <memory>
+#include <sstream>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -1756,4 +1758,195 @@ TEST_F(TrainerTest, VerbosityDoesNotChangeTrainingResults) {
 
     EXPECT_EQ(silent_history, batch_history);
     EXPECT_EQ(silent_parameters, batch_parameters);
+}
+
+// ============================================================
+// Training phase profiling
+// ============================================================
+
+namespace {
+
+void expectValidProfile(const TrainingProfile& profile, bool training, std::size_t batches,
+                        std::size_t samples) {
+    EXPECT_EQ(profile.batches, batches);
+    EXPECT_EQ(profile.samples, samples);
+
+    double total = 0.0;
+    double percentage = 0.0;
+    for (double duration : {profile.data_loading, profile.zero_grad, profile.forward, profile.loss,
+                            profile.backward, profile.optimizer_step, profile.metrics}) {
+        EXPECT_TRUE(std::isfinite(duration));
+        EXPECT_GE(duration, 0.0);
+        total += duration;
+        percentage += profile.percentage(duration);
+    }
+    EXPECT_TRUE(std::isfinite(profile.total()));
+    EXPECT_DOUBLE_EQ(profile.total(), total);
+    EXPECT_NEAR(percentage, total > 0.0 ? 100.0 : 0.0, 1e-9);
+
+    if (!training) {
+        EXPECT_DOUBLE_EQ(profile.zero_grad, 0.0);
+        EXPECT_DOUBLE_EQ(profile.backward, 0.0);
+        EXPECT_DOUBLE_EQ(profile.optimizer_step, 0.0);
+    }
+}
+
+} // namespace
+
+TEST_F(TrainerTest, ProfilingDisabledByDefault) {
+    EXPECT_FALSE(trainer.profilingEnabled());
+    trainer.setVerbosity(Verbosity::Epoch);
+    ScopedOutputCapture capture;
+    trainer.fit(loader, loader, 1);
+    trainer.evaluate(loader);
+    EXPECT_TRUE(trainer.profilingHistory().empty());
+    EXPECT_FALSE(trainer.lastEvaluationProfile().has_value());
+    EXPECT_EQ(capture.str().find("profile"), std::string::npos);
+}
+
+TEST_F(TrainerTest, SilentProfilingCollectsWithoutPrinting) {
+    trainer.setProfiling(true);
+    ScopedOutputCapture capture;
+    trainer.fit(loader, 2);
+    trainer.evaluate(loader);
+    EXPECT_TRUE(capture.str().empty());
+    ASSERT_EQ(trainer.profilingHistory().size(), 2u);
+    for (const auto& epoch : trainer.profilingHistory()) {
+        expectValidProfile(epoch.training, true, 3, 5);
+        EXPECT_FALSE(epoch.validation.has_value());
+    }
+    ASSERT_TRUE(trainer.lastEvaluationProfile().has_value());
+    expectValidProfile(*trainer.lastEvaluationProfile(), false, 3, 5);
+}
+
+TEST_F(TrainerTest, ProfilingCanBeEnabledThroughConfig) {
+    Trainer local(model, optim, criterion, {.verbosity = Verbosity::Silent, .profiling = true});
+    EXPECT_TRUE(local.profilingEnabled());
+    local.fit(loader, 1);
+    EXPECT_EQ(local.profilingHistory().size(), 1u);
+}
+
+TEST_F(TrainerTest, ProfilingSeparatesTrainingAndValidation) {
+    DataLoader validation_loader(dataset, 5, false);
+    trainer.setProfiling(true);
+    const auto history = trainer.fit(loader, validation_loader, 2);
+    ASSERT_EQ(trainer.profilingHistory().size(), history.size());
+    ASSERT_EQ(history.size(), 2u);
+    for (const auto& epoch : trainer.profilingHistory()) {
+        expectValidProfile(epoch.training, true, 3, 5);
+        ASSERT_TRUE(epoch.validation.has_value());
+        expectValidProfile(*epoch.validation, false, 1, 5);
+    }
+    EXPECT_FALSE(trainer.lastEvaluationProfile().has_value());
+}
+
+TEST_F(TrainerTest, ProfilingHistoryResetsBetweenFits) {
+    trainer.setProfiling(true);
+    trainer.fit(loader, 3);
+    ASSERT_EQ(trainer.profilingHistory().size(), 3u);
+    trainer.fit(loader, 1);
+    ASSERT_EQ(trainer.profilingHistory().size(), 1u);
+    trainer.fit(loader, 0);
+    EXPECT_TRUE(trainer.profilingHistory().empty());
+    trainer.fit(loader, 1);
+    trainer.setProfiling(false);
+    trainer.fit(loader, 1);
+    EXPECT_TRUE(trainer.profilingHistory().empty());
+}
+
+TEST_F(TrainerTest, StandaloneEvaluationProfileIsReplacedAndCleared) {
+    trainer.setProfiling(true);
+    trainer.fit(loader, 1);
+    trainer.evaluate(loader);
+    ASSERT_TRUE(trainer.lastEvaluationProfile().has_value());
+    expectValidProfile(*trainer.lastEvaluationProfile(), false, 3, 5);
+    DataLoader single_batch(dataset, 5, false);
+    trainer.evaluate(single_batch);
+    ASSERT_TRUE(trainer.lastEvaluationProfile().has_value());
+    expectValidProfile(*trainer.lastEvaluationProfile(), false, 1, 5);
+    EXPECT_EQ(trainer.profilingHistory().size(), 1u);
+    trainer.setProfiling(false);
+    trainer.evaluate(loader);
+    EXPECT_FALSE(trainer.lastEvaluationProfile().has_value());
+}
+
+TEST_F(TrainerTest, ProfilingReportsRespectVerbosity) {
+    trainer.setProfiling(true);
+    for (auto verbosity : {Verbosity::Epoch, Verbosity::Batch}) {
+        trainer.setVerbosity(verbosity);
+        ScopedOutputCapture capture;
+        trainer.fit(loader, loader, 1);
+        trainer.evaluate(loader);
+        const auto output = capture.str();
+        EXPECT_NE(output.find("Epoch 1/1 Training profile"), std::string::npos);
+        EXPECT_NE(output.find("Epoch 1/1 Validation profile"), std::string::npos);
+        EXPECT_NE(output.find("Evaluation profile"), std::string::npos);
+        EXPECT_NE(output.find("Total measured time"), std::string::npos);
+        EXPECT_EQ(output.find("Training 3/3") != std::string::npos, verbosity == Verbosity::Batch);
+    }
+}
+
+TEST_F(TrainerTest, ProfilingDoesNotChangeTrainingResults) {
+    trainer.addMetric<SampleCountMetric>("samples");
+    const auto initial = trainer.stateDict();
+    const auto baseline = trainer.fit(loader, loader, 2);
+    const auto expected = snapshotParameters();
+    trainer.loadStateDict(initial);
+    trainer.setProfiling(true);
+    const auto actual = trainer.fit(loader, loader, 2);
+    ASSERT_EQ(actual.size(), baseline.size());
+    for (std::size_t i = 0; i < actual.size(); ++i) {
+        ASSERT_EQ(actual[i].size(), baseline[i].size());
+        for (const auto& [name, value] : baseline[i]) {
+            ASSERT_TRUE(actual[i].contains(name));
+            EXPECT_NEAR(actual[i].at(name), value, 1e-5 * (1.0 + std::abs(value)));
+        }
+    }
+    const auto parameters = snapshotParameters();
+    ASSERT_EQ(parameters.size(), expected.size());
+    for (std::size_t i = 0; i < parameters.size(); ++i) {
+        ASSERT_EQ(parameters[i].size(), expected[i].size());
+        for (std::size_t j = 0; j < parameters[i].size(); ++j) {
+            EXPECT_NEAR(parameters[i][j], expected[i][j], 1e-6);
+        }
+    }
+}
+
+TEST_F(TrainerTest, ProfilingDoesNotChangeEvaluationResultsOrState) {
+    trainer.fit(loader, 1);
+    const auto parameters = snapshotParameters();
+    const auto gradients = snapshotGradients();
+    const auto baseline = trainer.evaluate(loader);
+    trainer.setProfiling(true);
+    const auto actual = trainer.evaluate(loader);
+    EXPECT_NEAR(actual.at("loss"), baseline.at("loss"), 1e-6);
+    EXPECT_EQ(snapshotParameters(), parameters);
+    EXPECT_EQ(snapshotGradients(), gradients);
+}
+
+TEST_F(TrainerTest, ProfilingIncludesEarlyStoppingEpoch) {
+    optim.setLearningRate(0.0);
+    EarlyStopping stopping(PlateauMode::Min, 2);
+    trainer.setEarlyStopping(stopping, "loss");
+    trainer.setProfiling(true);
+    const auto history = trainer.fit(loader, 10);
+    ASSERT_EQ(history.size(), 3u);
+    EXPECT_EQ(trainer.profilingHistory().size(), history.size());
+    EXPECT_TRUE(trainer.fit(loader, 10).empty());
+    EXPECT_TRUE(trainer.profilingHistory().empty());
+}
+
+TEST(TrainingProfileTest, EmptyProfileHasZeroTotalAndPercentage) {
+    const TrainingProfile profile;
+    EXPECT_DOUBLE_EQ(profile.total(), 0.0);
+    EXPECT_DOUBLE_EQ(profile.percentage(0.0), 0.0);
+}
+
+TEST(TrainingProfileTest, ComputesTotalAndPercentage) {
+    TrainingProfile profile;
+    profile.forward = 2.0;
+    profile.backward = 6.0;
+    EXPECT_DOUBLE_EQ(profile.total(), 8.0);
+    EXPECT_DOUBLE_EQ(profile.percentage(profile.forward), 25.0);
+    EXPECT_DOUBLE_EQ(profile.percentage(profile.backward), 75.0);
 }
