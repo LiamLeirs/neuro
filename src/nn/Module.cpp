@@ -1,6 +1,8 @@
 #include "neuro/nn/Module.hpp"
 
+#include <algorithm>
 #include <stdexcept>
+#include <utility>
 
 namespace neuro::nn {
 
@@ -94,6 +96,70 @@ void Module::collectNamedTensors(const std::vector<NamedTensor> Module::* regist
         child.module->collectNamedTensors(registry, prefix + child.name + ".", result, true);
     }
 };
+
+std::vector<std::pair<std::string, Module*>> Module::namedChildren() {
+    std::vector<std::pair<std::string, Module*>> result;
+    result.reserve(modules_.size());
+
+    for (const auto& child : modules_) {
+        result.emplace_back(child.name, child.module.get());
+    }
+
+    return result;
+}
+
+std::vector<std::pair<std::string, Module*>> Module::namedModules() {
+    std::vector<std::pair<std::string, Module*>> result;
+    collectNamedModules(this, "", result);
+    return result;
+}
+
+std::vector<std::pair<std::string, const Module*>> Module::namedModules() const {
+    std::vector<std::pair<std::string, const Module*>> result;
+    collectNamedModules(this, "", result);
+    return result;
+}
+
+Module& Module::getSubmodule(const std::string& path) {
+    return const_cast<Module&>(std::as_const(*this).getSubmodule(path));
+}
+
+const Module& Module::getSubmodule(const std::string& path) const {
+    if (path.empty()) {
+        return *this;
+    }
+
+    const Module* current = this;
+    std::size_t start = 0;
+
+    while (true) {
+        const auto end = path.find('.', start);
+        const auto name = path.substr(start, end - start);
+
+        if (name.empty()) {
+            throw std::invalid_argument("Invalid submodule path: " + path);
+        }
+
+        const auto& children = current->modules_;
+
+        const auto it = std::find_if(children.begin(), children.end(),
+                                     [&](const NamedModule& child) { return child.name == name; });
+
+        if (it == children.end()) {
+            throw std::invalid_argument("Submodule not found: " + path);
+        }
+
+        current = it->module.get();
+
+        if (end == std::string::npos) {
+            break;
+        }
+
+        start = end + 1;
+    }
+
+    return *current;
+}
 
 Tensor Module::registerBuffer(std::string name, Tensor buffer) {
     if (buffer.data().elements() == 0) {

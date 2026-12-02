@@ -60,6 +60,23 @@ public:
         return result;
     }
 
+    /// Returns immediate registered child modules.
+    std::vector<std::pair<std::string, Module*>> namedChildren();
+
+    /// Returns all modules recursively in depth-first registration order.
+    /// The root module is included with an empty name.
+    /// Returned pointers are non-owning.
+    std::vector<std::pair<std::string, Module*>> namedModules();
+
+    std::vector<std::pair<std::string, const Module*>> namedModules() const;
+
+    /// Retrieves a submodule using a dot-separated hierarchical path.
+    /// An empty path returns the current module.
+    /// Throws std::invalid_argument if the path is invalid or not found.
+    Module& getSubmodule(const std::string& path);
+
+    const Module& getSubmodule(const std::string& path) const;
+
     virtual std::string typeName() const {
         return "Module";
     }
@@ -133,6 +150,19 @@ private:
         std::string name;
         Tensor tensor;
     };
+
+    template <typename ModuleType>
+    static void collectNamedModules(ModuleType* module, const std::string& prefix,
+                                    std::vector<std::pair<std::string, ModuleType*>>& result) {
+
+        result.emplace_back(prefix, module);
+
+        for (const auto& [name, child] : module->namedChildren()) {
+            const auto child_prefix = prefix.empty() ? name : prefix + "." + name;
+
+            collectNamedModules(child, child_prefix, result);
+        }
+    }
 
     void collectNamedTensors(const std::vector<NamedTensor> Module::* registry,
                              const std::string& prefix,
