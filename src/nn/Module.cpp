@@ -4,6 +4,22 @@
 
 namespace neuro::nn {
 
+HookHandle Module::registerForwardHook(HookCallback callback) {
+    if (!callback) {
+        throw std::invalid_argument("Hook callback is empty");
+    }
+
+    if (!forward_hooks_) {
+        forward_hooks_ = std::make_shared<HookRegistry>();
+    }
+
+    const auto id = next_hook_id_++;
+
+    forward_hooks_->emplace(id, std::move(callback));
+
+    return HookHandle(forward_hooks_, id);
+}
+
 Module* Module::registerModule(std::string name, std::unique_ptr<Module> module) {
     if (!module) {
         throw std::invalid_argument("Module is null");

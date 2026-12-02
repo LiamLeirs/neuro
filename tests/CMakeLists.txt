@@ -61,6 +61,7 @@ add_executable(neuro_tests
     test_progress_bar.cpp
     test_image.cpp
     test_training_dashboard.cpp
+    test_module_hooks.cpp
 )
 
 if(NEURO_ENABLE_CUDNN)

@@ -22,4 +22,12 @@ inline void expectArrayNear(const af::array& actual, const af::dim4& expectedSha
     }
 }
 
+inline void expectArrayNear(const af::array& actual, const af::array& expected,
+                            float tolerance = 1e-5f) {
+    std::vector<float> values(expected.elements());
+    expected.as(f32).host(values.data());
+
+    expectArrayNear(actual, expected.dims(), values, tolerance);
+}
+
 } // namespace neuro::testing

@@ -2,6 +2,8 @@
 
 #include "neuro/Tensor.hpp"
 
+#include <cstddef>
+#include <functional>
 #include <map>
 #include <memory>
 #include <string>
@@ -9,14 +11,28 @@
 
 namespace neuro::nn {
 
+class HookHandle;
+class Module;
+
 using StateDict = std::map<std::string, Tensor>;
+using HookCallback = std::function<void(const Module&, const Tensor&, const Tensor&)>;
+using HookRegistry = std::map<std::size_t, HookCallback>;
 
 class Module {
 public:
     virtual Tensor forward(const Tensor& input) const = 0;
 
     Tensor operator()(const Tensor& input) const {
-        return forward(input);
+
+        Tensor output = forward(input);
+
+        if (forward_hooks_) {
+            for (const auto& [id, callback] : *forward_hooks_) {
+                callback(*this, input, output);
+            }
+        }
+
+        return output;
     };
 
     std::vector<Tensor> parameters() const;
@@ -71,6 +87,15 @@ public:
         return training_;
     };
 
+    /// Registers a callback executed after each forward pass
+    /// through operator().
+    /// Hooks execute in registration order.
+    /// Destroying the returned handle does not remove the hook.
+    /// Modifying the hook registry during hook execution
+    /// is unsupported.
+    /// Hook registration and removal are not thread-safe.
+    HookHandle registerForwardHook(HookCallback callback);
+
     Module() = default;
 
     Module(const Module&) = delete;
@@ -122,6 +147,26 @@ private:
     std::vector<NamedModule> modules_;
     std::vector<NamedTensor> parameters_;
     std::vector<NamedTensor> buffers_;
+    std::shared_ptr<HookRegistry> forward_hooks_;
+    std::size_t next_hook_id_ = 0;
+};
+
+class HookHandle {
+public:
+    void remove() {
+        if (auto registry = registry_.lock()) {
+            registry->erase(id_);
+        }
+    }
+
+private:
+    friend class Module;
+
+    HookHandle(const std::shared_ptr<HookRegistry>& registry, std::size_t id)
+        : registry_(registry), id_(id) {}
+
+    std::weak_ptr<HookRegistry> registry_;
+    std::size_t id_;
 };
 
 } // namespace neuro::nn
