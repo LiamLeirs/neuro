@@ -14,6 +14,9 @@ target_link_libraries(neuro_cifar10 PRIVATE Neuro::Neuro)
 target_link_libraries(summary PRIVATE Neuro::Neuro)
 target_link_libraries(neuro_resnet PRIVATE Neuro::Neuro)
 
+add_executable(feature_maps feature_maps.cpp)
+target_link_libraries(feature_maps PRIVATE Neuro::Neuro)
+
 if(NEURO_BUILD_BENCHMARKS)
     add_executable(benchmark conv2d_benchmark.cpp)
     target_link_libraries(benchmark PRIVATE Neuro::Neuro)
