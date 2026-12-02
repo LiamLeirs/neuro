@@ -1194,13 +1194,25 @@ void Tensor::backward() {
     if (impl_->data_.elements() != 1)
         throw std::invalid_argument("backward() requires a scalar output");
 
-    impl_->grad_ = af::constant(1.0, impl_->data_.dims(), impl_->data_.type());
-
     const auto nodes = topologicalSort();
 
+    // Reset intermediate gradients while preserving accumulated
+    // leaf gradients.
+    for (const auto& node : nodes) {
+        if (node->requires_grad_ && node->backward_fn) {
+            node->grad_ = af::constant(0, node->data_.dims(), node->data_.type());
+        }
+    }
+
+    // Seed the output gradient. Using += also handles backward()
+    // called directly on a scalar leaf tensor.
+    impl_->grad_ += af::constant(1.0, impl_->data_.dims(), impl_->data_.type());
+
+    // Propagate gradients in reverse topological order.
     for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
-        if ((*it)->backward_fn)
+        if ((*it)->backward_fn) {
             (*it)->backward_fn();
+        }
     }
 }
 
