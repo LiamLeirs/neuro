@@ -26,9 +26,15 @@ using LossFunction = std::function<Tensor(const Tensor&, const Tensor&)>;
 
 enum class Verbosity { Silent, Epoch, Batch };
 
+namespace viz {
+class TrainingDashboard;
+}
+
 struct TrainerConfig {
     Verbosity verbosity = Verbosity::Epoch;
     bool profiling = false;
+    bool live_visualization = false;
+    bool keep_visualization_open = true;
 };
 
 class Trainer {
@@ -90,6 +96,15 @@ public:
         return last_evaluation_profile_;
     }
 
+    void setLiveVisualization(bool enabled, bool keep_open = true) noexcept {
+        config_.live_visualization = enabled;
+        config_.keep_visualization_open = keep_open;
+    }
+
+    [[nodiscard]] bool liveVisualizationEnabled() const noexcept {
+        return config_.live_visualization;
+    }
+
 private:
     nn::Module& model_;
     Optimizer& optim_;
@@ -116,7 +131,10 @@ private:
     MetricResults computeMetrics() const;
 
     TrainingHistory fitImpl(DataLoader& train_loader, DataLoader* val_loader,
-                            std::size_t num_epochs);
+                            std::size_t num_epochs, viz::TrainingDashboard* dashboard = nullptr);
+
+    TrainingHistory fitWithVisualization(DataLoader& train_loader, DataLoader* val_loader,
+                                         std::size_t num_epochs);
 
     LRScheduler* scheduler_ = nullptr;
 

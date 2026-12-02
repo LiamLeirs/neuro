@@ -101,6 +101,7 @@ int main(int argc, char** argv) {
     trainer.setProfiling(profile);
     trainer.addMetric<metrics::Accuracy>("accuracy");
     trainer.setScheduler(scheduler);
+    trainer.setLiveVisualization(true);
 
     if (profile) {
         std::cout << "\nResNet18 profiling benchmark\n"
@@ -116,7 +117,7 @@ int main(int argc, char** argv) {
     }
 
     const std::filesystem::path output_dir =
-        smoke_test ? "results/resnet18_smoke" : "results/resnet18";
+        smoke_test ? "results/resnet18_smoke" : "results/resnet18-live";
     std::filesystem::create_directories(output_dir);
     const auto checkpoint_path = output_dir / "best_model.neuro";
     CIFAR10Dataset val_dataset({directory + "data_batch_5.bin"});

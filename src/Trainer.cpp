@@ -5,14 +5,20 @@
 #include "neuro/detail/ProgressBar.hpp"
 #include "neuro/metrics/Mean.hpp"
 #include "neuro/training/TrainingCheckpoint.hpp"
+#include "neuro/viz/TrainingDashboard.hpp"
 
+#include <af/device.h>
+#include <atomic>
+#include <chrono>
 #include <cstddef>
+#include <exception>
 #include <iomanip>
 #include <iostream>
 #include <limits>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 #include <utility>
 
 namespace neuro {
@@ -80,16 +86,106 @@ Trainer::Trainer(nn::Module& model, Optimizer& optim, LossFunction criterion, Tr
 }
 
 TrainingHistory Trainer::fit(DataLoader& loader, std::size_t num_epochs) {
+
+    if (config_.live_visualization) {
+        return fitWithVisualization(loader, nullptr, num_epochs);
+    }
+
     return fitImpl(loader, nullptr, num_epochs);
 }
 
 TrainingHistory Trainer::fit(DataLoader& train_loader, DataLoader& val_loader,
                              std::size_t num_epochs) {
+
+    if (config_.live_visualization) {
+        return fitWithVisualization(train_loader, &val_loader, num_epochs);
+    }
+
     return fitImpl(train_loader, &val_loader, num_epochs);
 }
 
+TrainingHistory Trainer::fitWithVisualization(DataLoader& train_loader, DataLoader* val_loader,
+                                              std::size_t num_epochs) {
+
+    using namespace std::chrono_literals;
+
+    if (!viz::TrainingDashboard::available()) {
+        throw std::runtime_error("Live visualization is not available in this build");
+    }
+
+    viz::TrainingDashboard dashboard;
+
+    TrainingHistory history;
+
+    std::exception_ptr training_error;
+    std::exception_ptr visualization_error;
+
+    std::atomic<bool> finished{false};
+
+    const int device = af::getDevice();
+
+    // ==================== Training Thread ====================
+
+    std::jthread worker([&] {
+        try {
+            af::setDevice(device);
+
+            history = fitImpl(train_loader, val_loader, num_epochs, &dashboard);
+
+            // Complete outstanding GPU work before
+            // handing control back to the caller.
+            af::sync();
+
+        } catch (...) {
+            training_error = std::current_exception();
+        }
+
+        finished.store(true);
+    });
+
+    // ==================== GUI Thread ====================
+
+    try {
+        while (!dashboard.isClosed()) {
+            dashboard.render();
+
+            if (finished.load()) {
+                if (training_error || history.empty() || !config_.keep_visualization_open) {
+                    break;
+                }
+            }
+
+            std::this_thread::sleep_for(100ms);
+        }
+
+    } catch (...) {
+        visualization_error = std::current_exception();
+    }
+
+    // Closing a visualization window never cancels training.
+    worker.join();
+
+    if (training_error) {
+        std::rethrow_exception(training_error);
+    }
+
+    // Visualization failures should not discard a
+    // successfully completed training session.
+    if (visualization_error) {
+        try {
+            std::rethrow_exception(visualization_error);
+        } catch (const std::exception& e) {
+            std::cerr << "Live visualization failed: " << e.what() << '\n';
+        } catch (...) {
+            std::cerr << "Live visualization failed\n";
+        }
+    }
+
+    return history;
+}
+
 TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loader,
-                                 std::size_t num_epochs) {
+                                 std::size_t num_epochs, viz::TrainingDashboard* dashboard) {
 
     TrainingHistory history;
     profiling_history_.clear();
@@ -187,6 +283,10 @@ TrainingHistory Trainer::fitImpl(DataLoader& train_loader, DataLoader* val_loade
 
         history.push_back(std::move(results));
         completed_epochs_ += 1;
+
+        if (dashboard) {
+            dashboard->publish(completed_epochs_, history.back());
+        }
 
         if (early_stopping_ && early_stopping_->shouldStop()) {
             if (config_.verbosity != Verbosity::Silent) {

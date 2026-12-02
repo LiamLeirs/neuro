@@ -134,7 +134,12 @@ add_library(neuro
     src/models/ResNet.cpp
     src/viz/Image.cpp
     src/viz/LivePlot.cpp
+    src/viz/TrainingDashboard.cpp
 )
+
+find_package(Threads REQUIRED)
+
+target_link_libraries(neuro PRIVATE Threads::Threads)
 
 add_library(Neuro::Neuro ALIAS neuro)
 
