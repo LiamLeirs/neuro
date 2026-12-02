@@ -1,5 +1,6 @@
 #pragma once
 
+#include "neuro/HookHandle.hpp"
 #include "neuro/Tensor.hpp"
 
 #include <cstddef>
@@ -11,11 +12,12 @@
 
 namespace neuro::nn {
 
-class HookHandle;
 class Module;
 
 using StateDict = std::map<std::string, Tensor>;
+
 using HookCallback = std::function<void(const Module&, const Tensor&, const Tensor&)>;
+
 using HookRegistry = std::map<std::size_t, HookCallback>;
 
 class Module {
@@ -179,24 +181,6 @@ private:
     std::vector<NamedTensor> buffers_;
     std::shared_ptr<HookRegistry> forward_hooks_;
     std::size_t next_hook_id_ = 0;
-};
-
-class HookHandle {
-public:
-    void remove() {
-        if (auto registry = registry_.lock()) {
-            registry->erase(id_);
-        }
-    }
-
-private:
-    friend class Module;
-
-    HookHandle(const std::shared_ptr<HookRegistry>& registry, std::size_t id)
-        : registry_(registry), id_(id) {}
-
-    std::weak_ptr<HookRegistry> registry_;
-    std::size_t id_;
 };
 
 } // namespace neuro::nn
