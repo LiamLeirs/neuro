@@ -133,6 +133,7 @@ add_library(neuro
     src/nn/Summary.cpp
     src/models/ResNet.cpp
     src/viz/Image.cpp
+    src/viz/LivePlot.cpp
 )
 
 add_library(Neuro::Neuro ALIAS neuro)
