@@ -65,6 +65,7 @@ add_executable(neuro_tests
     test_module_discovery.cpp
     test_gradient_accumulation.cpp
     test_tensor_hooks.cpp
+    test_activation_capture.cpp
 )
 
 if(NEURO_ENABLE_CUDNN)

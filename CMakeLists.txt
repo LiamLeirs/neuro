@@ -135,6 +135,7 @@ add_library(neuro
     src/viz/Image.cpp
     src/viz/LivePlot.cpp
     src/viz/TrainingDashboard.cpp
+    src/interpret/ActivationCapture.cpp
 )
 
 find_package(Threads REQUIRED)
