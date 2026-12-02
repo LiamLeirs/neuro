@@ -59,6 +59,7 @@ add_executable(neuro_tests
     test_model_summary.cpp
     test_resnet.cpp
     test_progress_bar.cpp
+    test_image.cpp
 )
 
 if(NEURO_ENABLE_CUDNN)

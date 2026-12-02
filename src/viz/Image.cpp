@@ -1,5 +1,10 @@
 #include "neuro/viz/Image.hpp"
 
+#include <af/algorithm.h>
+#include <af/arith.h>
+#include <af/compatible.h>
+#include <af/data.h>
+#include <af/gfor.h>
 #include <stdexcept>
 
 #if NEURO_HAS_FORGE
@@ -107,6 +112,55 @@ void showImages(const Tensor& images, int rows, int cols) {
 
     throwForgeDisabled();
 #endif
+}
+
+Tensor denormalize(const Tensor& images, const Tensor& means, const Tensor& stds,
+                   ImageLayout layout) {
+    if (images.data().elements() == 0) {
+        throw std::invalid_argument("Images tensor is empty");
+    }
+
+    const auto shape = images.shape();
+
+    dim_t channels;
+    af::dim4 broadcast_shape;
+
+    switch (layout) {
+    case ImageLayout::CHW:
+        if (shape[3] != 1) {
+            throw std::invalid_argument("Expected images in CHW layout");
+        }
+
+        channels = shape[0];
+        broadcast_shape = af::dim4(channels, 1, 1, 1);
+        break;
+
+    case ImageLayout::NCHW:
+        channels = shape[1];
+        broadcast_shape = af::dim4(1, channels, 1, 1);
+        break;
+
+    default:
+        throw std::invalid_argument("Unsupported image layout");
+    }
+
+    if (means.data().elements() != channels || stds.data().elements() != channels) {
+        throw std::invalid_argument("Means and stds must match the number of channels");
+    }
+
+    if (!af::allTrue<bool>((stds.data() > 0) && !af::isInf(stds.data()))) {
+        throw std::invalid_argument("Standard deviations must be finite and positive");
+    }
+
+    const af::array mean = af::moddims(means.data(), broadcast_shape);
+
+    const af::array std = af::moddims(stds.data(), broadcast_shape);
+
+    const af::array scaled = af::batchFunc(images.data(), std, af::operator*);
+
+    const af::array result = af::batchFunc(scaled, mean, af::operator+);
+
+    return Tensor(result);
 }
 
 } // namespace neuro::viz
