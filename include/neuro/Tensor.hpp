@@ -1,5 +1,6 @@
 #pragma once
 
+#include "neuro/HookHandle.hpp"
 #include "neuro/TensorImpl.hpp"
 
 #include <af/array.h>
@@ -85,6 +86,8 @@ public:
 
     void backward();
     void zeroGrad();
+
+    HookHandle registerHook(GradientHook callback);
 
 private:
     using BackwardRule = std::function<void(const af::array&)>;

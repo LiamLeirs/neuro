@@ -1196,23 +1196,64 @@ void Tensor::backward() {
 
     const auto nodes = topologicalSort();
 
-    // Reset intermediate gradients while preserving accumulated
-    // leaf gradients.
-    for (const auto& node : nodes) {
-        if (node->requires_grad_ && node->backward_fn) {
-            node->grad_ = af::constant(0, node->data_.dims(), node->data_.type());
+    // Preserve accumulated gradients of hooked leaf tensors.
+    std::vector<std::pair<std::shared_ptr<TensorImpl>, af::array>> saved_leaf_gradients;
+
+    try {
+        for (const auto& node : nodes) {
+            if (!node->requires_grad_)
+                continue;
+
+            const bool has_hooks = node->gradient_hooks_ && !node->gradient_hooks_->empty();
+
+            if (node->backward_fn) {
+                // Intermediate gradients belong to the current pass.
+                node->grad_ = af::constant(0, node->data_.dims(), node->data_.type());
+            } else if (has_hooks) {
+                // Isolate the current-pass gradient for leaf hooks.
+                auto zero = af::constant(0, node->data_.dims(), node->data_.type());
+
+                saved_leaf_gradients.emplace_back(node, node->grad_);
+                node->grad_ = std::move(zero);
+            }
         }
+
+        // Seed the output gradient.
+        impl_->grad_ += af::constant(1.0, impl_->data_.dims(), impl_->data_.type());
+
+        // Propagate gradients in reverse topological order.
+        for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
+            const auto& node = *it;
+
+            if (!node->requires_grad_)
+                continue;
+
+            // All downstream gradient contributions have arrived.
+            if (node->gradient_hooks_ && !node->gradient_hooks_->empty()) {
+
+                const Tensor gradient(node->grad_, false);
+
+                for (const auto& [id, callback] : *node->gradient_hooks_) {
+                    callback(gradient);
+                }
+            }
+
+            if (node->backward_fn) {
+                node->backward_fn();
+            }
+        }
+    } catch (...) {
+        // Preserve previous leaf gradients if backward fails.
+        for (auto& [node, previous_grad] : saved_leaf_gradients) {
+            node->grad_ = std::move(previous_grad);
+        }
+
+        throw;
     }
 
-    // Seed the output gradient. Using += also handles backward()
-    // called directly on a scalar leaf tensor.
-    impl_->grad_ += af::constant(1.0, impl_->data_.dims(), impl_->data_.type());
-
-    // Propagate gradients in reverse topological order.
-    for (auto it = nodes.rbegin(); it != nodes.rend(); ++it) {
-        if ((*it)->backward_fn) {
-            (*it)->backward_fn();
-        }
+    // Restore gradient accumulation for hooked leaves.
+    for (auto& [node, previous_grad] : saved_leaf_gradients) {
+        node->grad_ += previous_grad;
     }
 }
 
@@ -1392,6 +1433,26 @@ void Tensor::copyFrom(const Tensor& source) {
         throw std::invalid_argument("Dtype mismatch");
     }
     impl_->data_ = source.impl_->data_.copy();
+}
+
+HookHandle Tensor::registerHook(GradientHook callback) {
+    if (!impl_->requires_grad_) {
+        throw std::invalid_argument(
+            "Cannot register hook on a tensor that does not require gradients");
+    }
+
+    if (!callback) {
+        throw std::invalid_argument("Hook callback is empty");
+    }
+
+    if (!impl_->gradient_hooks_) {
+        impl_->gradient_hooks_ = std::make_shared<GradientHookRegistry>();
+    }
+
+    const auto hook_id = impl_->next_hook_id_++;
+    impl_->gradient_hooks_->emplace(hook_id, std::move(callback));
+
+    return HookHandle(impl_->gradient_hooks_, hook_id);
 }
 
 } // namespace neuro
