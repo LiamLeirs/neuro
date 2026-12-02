@@ -29,6 +29,22 @@ if(@NEURO_ENABLE_CUDNN@)
     endif()
 endif()
 
+if(@NEURO_ENABLE_SVG_RASTERIZATION@)
+    find_dependency(PkgConfig)
+
+    if(NOT TARGET PkgConfig::RSVG)
+        pkg_check_modules(
+            RSVG REQUIRED IMPORTED_TARGET librsvg-2.0
+        )
+    endif()
+
+    if(NOT TARGET PkgConfig::CAIRO)
+        pkg_check_modules(
+            CAIRO REQUIRED IMPORTED_TARGET cairo
+        )
+    endif()
+endif()
+
 include("${CMAKE_CURRENT_LIST_DIR}/NeuroTargets.cmake")
 
 check_required_components(Neuro)

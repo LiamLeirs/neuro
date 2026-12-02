@@ -11,6 +11,7 @@ option(NEURO_BUILD_TESTS "Build Neuro unit tests" OFF)
 option(NEURO_ENABLE_CUDNN "Enable cuDNN acceleration" OFF)
 option(NEURO_BUILD_BENCHMARKS "Build Neuro benchmarks" OFF)
 option(NEURO_ENABLE_FORGE "Enable native visualization through ArrayFire Forge" OFF)
+option(NEURO_ENABLE_SVG_RASTERIZATION "Enable SVG rasterization through librsvg" OFF)
 
 # Dependencies
 find_package(ArrayFire REQUIRED)
@@ -78,6 +79,23 @@ if(NEURO_ENABLE_FORGE)
         "installation and a working graphical environment."
     )
 endif()
+
+# Optional SVG rasterization
+if(NEURO_ENABLE_SVG_RASTERIZATION)
+    find_package(PkgConfig REQUIRED)
+
+    pkg_check_modules(
+        RSVG REQUIRED IMPORTED_TARGET librsvg-2.0
+    )
+
+    pkg_check_modules(
+        CAIRO REQUIRED IMPORTED_TARGET cairo
+    )
+endif()
+
+message(STATUS
+    "Neuro SVG rasterization: ${NEURO_ENABLE_SVG_RASTERIZATION}"
+)
 
 # Library
 add_library(neuro
@@ -169,6 +187,27 @@ if(NEURO_ENABLE_FORGE)
 else()
     target_compile_definitions(neuro
         PRIVATE NEURO_HAS_FORGE=0
+    )
+endif()
+
+# SVG rasterization
+if(NEURO_ENABLE_SVG_RASTERIZATION)
+    target_sources(neuro PRIVATE
+        src/detail/SvgRasterizer.cpp
+    )
+
+    target_link_libraries(neuro
+        PRIVATE
+            PkgConfig::RSVG
+            PkgConfig::CAIRO
+    )
+
+    target_compile_definitions(neuro
+        PRIVATE NEURO_HAS_SVG_RASTERIZATION=1
+    )
+else()
+    target_compile_definitions(neuro
+        PRIVATE NEURO_HAS_SVG_RASTERIZATION=0
     )
 endif()
 

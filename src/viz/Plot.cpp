@@ -3,6 +3,12 @@
 #include "neuro/Trainer.hpp"
 #include "neuro/viz/SvgDocument.hpp"
 
+#if NEURO_HAS_FORGE && NEURO_HAS_SVG_RASTERIZATION
+#include "neuro/detail/SvgRasterizer.hpp"
+
+#include <af/graphics.h>
+#endif
+
 #ifdef __linux__
 #include <cerrno>
 #include <spawn.h>
@@ -439,4 +445,30 @@ void Plot::show(int width, int height) const {
     throw std::runtime_error("Plot::show() is currently only supported on Linux");
 #endif
 }
+
+void Plot::showNative(int width, int height) const {
+#if NEURO_HAS_FORGE && NEURO_HAS_SVG_RASTERIZATION
+
+    if (width <= 0 || height <= 0) {
+        throw std::invalid_argument("Window dimensions must be positive");
+    }
+
+    const auto image = detail::rasterizeSvg(str(), width, height);
+
+    af::Window window(width, height, "Neuro Plot");
+
+    while (!window.close()) {
+        window.image(image);
+    }
+
+#else
+    (void)width;
+    (void)height;
+
+    throw std::runtime_error("Native plotting requires Neuro to be built with "
+                             "NEURO_ENABLE_FORGE=ON and "
+                             "NEURO_ENABLE_SVG_RASTERIZATION=ON");
+#endif
+}
+
 } // namespace neuro::viz

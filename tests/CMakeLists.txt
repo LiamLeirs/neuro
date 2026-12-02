@@ -68,6 +68,13 @@ if(NEURO_ENABLE_CUDNN)
     )
 endif()
 
+# Optional SVG rasterization tests
+if(NEURO_ENABLE_SVG_RASTERIZATION)
+    target_sources(neuro_tests PRIVATE
+        test_svg_rasterizer.cpp
+    )
+endif()
+
 target_precompile_headers(neuro_tests PRIVATE
     <gtest/gtest.h>
     <arrayfire.h>

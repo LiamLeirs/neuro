@@ -16,6 +16,7 @@ public:
 
     std::string str(int width = 800, int height = 600) const;
     void show(int width = 800, int height = 600) const;
+    void showNative(int width = 1000, int height = 700) const;
 
     void save(const std::string& filename, int width = 800, int height = 600) const;
     Plot& clear();
