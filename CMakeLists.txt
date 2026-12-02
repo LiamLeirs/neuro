@@ -10,6 +10,7 @@ option(NEURO_BUILD_EXAMPLES "Build Neuro examples" OFF)
 option(NEURO_BUILD_TESTS "Build Neuro unit tests" OFF)
 option(NEURO_ENABLE_CUDNN "Enable cuDNN acceleration" OFF)
 option(NEURO_BUILD_BENCHMARKS "Build Neuro benchmarks" OFF)
+option(NEURO_ENABLE_FORGE "Enable native visualization through ArrayFire Forge" OFF)
 
 # Dependencies
 find_package(ArrayFire REQUIRED)
@@ -54,6 +55,7 @@ if(NEURO_ENABLE_CUDNN)
         HINTS ${CUDAToolkit_LIBRARY_DIR}
         REQUIRED
     )
+
     add_library(CUDNN::cudnn UNKNOWN IMPORTED)
 
     set_target_properties(CUDNN::cudnn PROPERTIES
@@ -66,6 +68,16 @@ if(NEURO_ENABLE_CUDNN)
 endif()
 
 message(STATUS "Neuro cuDNN acceleration: ${NEURO_ENABLE_CUDNN}")
+
+# Optional Forge visualization
+message(STATUS "Neuro Forge visualization: ${NEURO_ENABLE_FORGE}")
+
+if(NEURO_ENABLE_FORGE)
+    message(STATUS
+        "Native visualization requires a graphics-enabled ArrayFire "
+        "installation and a working graphical environment."
+    )
+endif()
 
 # Library
 add_library(neuro
@@ -102,6 +114,7 @@ add_library(neuro
     src/models/blocks/ResidualBlock.cpp
     src/nn/Summary.cpp
     src/models/ResNet.cpp
+    src/viz/Image.cpp
 )
 
 add_library(Neuro::Neuro ALIAS neuro)
@@ -126,6 +139,7 @@ target_link_libraries(neuro
     PUBLIC ${NEURO_ARRAYFIRE_TARGET}
 )
 
+# cuDNN backend
 if(NEURO_ENABLE_CUDNN)
     target_sources(neuro PRIVATE
         src/detail/CudnnConv2D.cpp
@@ -144,6 +158,17 @@ if(NEURO_ENABLE_CUDNN)
 else()
     target_compile_definitions(neuro
         PRIVATE NEURO_HAS_CUDNN=0
+    )
+endif()
+
+# Forge visualization
+if(NEURO_ENABLE_FORGE)
+    target_compile_definitions(neuro
+        PRIVATE NEURO_HAS_FORGE=1
+    )
+else()
+    target_compile_definitions(neuro
+        PRIVATE NEURO_HAS_FORGE=0
     )
 endif()
 
