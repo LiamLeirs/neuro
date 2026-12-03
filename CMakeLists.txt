@@ -139,6 +139,7 @@ add_library(neuro
     src/viz/FeatureMaps.cpp
     src/interpret/GradCAM.cpp
     src/detail/ModelStateGuard.cpp
+    src/viz/Heatmap.cpp
 )
 
 find_package(Threads REQUIRED)
