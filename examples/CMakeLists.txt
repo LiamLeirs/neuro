@@ -19,6 +19,16 @@ target_link_libraries(feature_maps PRIVATE Neuro::Neuro)
 
 add_executable(resnet18_gradcam resnet18_gradcam.cpp)
 
+add_executable(
+    resnet18_cam_comparison
+    resnet18_cam_comparison.cpp
+)
+
+target_link_libraries(
+    resnet18_cam_comparison
+    PRIVATE Neuro::Neuro
+)
+
 target_link_libraries(resnet18_gradcam PRIVATE Neuro::Neuro)
 
 if(NEURO_BUILD_BENCHMARKS)
