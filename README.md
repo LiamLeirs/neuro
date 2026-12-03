@@ -7,9 +7,9 @@
 ![License](https://img.shields.io/badge/license-MIT-blue)
 ![Platform](https://img.shields.io/badge/platform-Linux-lightgrey)
 
-Neuro is a GPU-first deep learning library written in C++20, built on top of ArrayFire with CUDA and CPU backend support and optional native cuDNN convolution acceleration. It implements a custom reverse-mode automatic differentiation engine and provides a PyTorch-inspired API for building, training and evaluating neural networks.
+Neuro is a GPU-first deep learning library written in C++20, built on top of ArrayFire with CUDA and CPU backend support and optional native cuDNN convolution acceleration. It implements a custom reverse-mode automatic differentiation engine and provides a PyTorch-inspired API for building, training, evaluating and interpreting neural networks.
 
-The project aims to explore the internal workings of deep learning frameworks, from tensor operations and computational graphs to gradient propagation, model optimization and GPU acceleration.
+The project aims to explore the internal workings of deep learning frameworks, from tensor operations and computational graphs to gradient propagation, model optimization, GPU acceleration and neural network interpretability.
 
 Neuro is currently in early development and targets Linux systems with either a CPU or a CUDA-compatible NVIDIA GPU.
 
@@ -26,7 +26,9 @@ Neuro is currently in early development and targets Linux systems with either a 
 - **Data utilities** — Dataset abstractions, batched data loading, shuffling, optimized MNIST and CIFAR-10 loading, composable transforms, normalization and random image augmentation.
 - **Training utilities** — Reusable training and evaluation loops, per-epoch validation, extensible metrics, learning rate scheduling, early stopping, best-model checkpointing and training history.
 - **Performance monitoring** — Configurable training verbosity, batch progress, throughput reporting, estimated remaining time and execution phase profiling.
-- **Visualization** — Custom SVG plotting with automatic ticks, grid lines, legends, training history integration and Linux display support.
+- **Visualization** — Custom SVG plotting, native graphical display, live training dashboards, tensor image visualization and feature map grids through optional ArrayFire Forge integration.
+- **Neural network interpretability** — Grad-CAM and Layer-CAM for class-specific visual explanations, intermediate activation and gradient capture, heatmap interpolation, colormaps and image overlays.
+- **Module inspection and hooks** — Hierarchical module discovery, named submodule lookup, forward hooks and tensor gradient hooks with removable handles.
 - **Native cuDNN acceleration** — Optional FP32 convolution forward and backward acceleration with cached algorithm selection and reusable workspace.
 - **CMake integration** — Installable CMake package with support for `find_package(Neuro)`.
 - **Unit testing** — Self-contained GoogleTest suite covering tensor operations, automatic differentiation, neural network components, datasets, training utilities and visualization without requiring external datasets.
@@ -280,6 +282,145 @@ Multiple series can be added to the same plot. Use `clear()` to reset the series
 
 SVG export does not require a graphical environment.
 
+### Live Training Visualization
+
+Neuro supports native plot display and live visualization of training and validation metrics through optional ArrayFire Forge integration.
+
+Live visualization can be enabled directly through the Trainer:
+
+```cpp
+trainer.setLiveVisualization(true);
+
+auto history = trainer.fit(train_loader, val_loader, 100);
+```
+
+Training executes in a background worker while graphical rendering remains on the main thread.
+
+The training dashboard automatically displays registered training metrics and their corresponding validation metrics when available.
+
+Closing the visualization windows does not interrupt training.
+
+Native plot display is also available through the existing plotting API:
+
+```cpp
+neuro::viz::Plot plot;
+
+plot.addSeries(history, "loss")
+    .title("Training Loss")
+    .xlabel("Epoch")
+    .ylabel("Loss");
+
+plot.showNative();
+```
+
+Native plot display and live training visualization require both `NEURO_ENABLE_FORGE` and `NEURO_ENABLE_SVG_RASTERIZATION` to be enabled during CMake configuration.
+
+SVG export remains available without these optional dependencies.
+
+### Neural Network Interpretability
+
+Neuro provides tools for inspecting intermediate neural network representations and generating class-specific visual explanations.
+
+#### Module Discovery
+
+Nested neural network modules can be inspected through hierarchical module paths:
+
+```cpp
+for (const auto& [name, module] : model.namedModules()) {
+    std::cout << name << '\n';
+}
+```
+
+Individual submodules can be accessed directly:
+
+```cpp
+auto& layer = model.getSubmodule("stages.3.1");
+```
+
+#### Activation Capture and Feature Maps
+
+Intermediate activations can be captured without modifying the model architecture.
+
+```cpp
+#include <neuro/interpret/ActivationCapture.hpp>
+#include <neuro/viz/FeatureMaps.hpp>
+
+// Given a model and an input image batch:
+neuro::interpret::ActivationCapture capture(
+    model.getSubmodule("stages.0.1")
+);
+
+model.eval();
+model(input);
+
+neuro::viz::showFeatureMaps(
+    capture.activations(),
+    0,
+    64
+);
+```
+
+Feature maps are normalized independently per channel and displayed in an automatically arranged image grid.
+
+#### Grad-CAM and Layer-CAM
+
+Neuro implements two gradient-based class activation mapping methods:
+
+- **Grad-CAM** — Computes channel-wise importance weights using spatially averaged gradients.
+- **Layer-CAM** — Computes spatially varying importance weights using positive gradients at individual feature map locations.
+
+Both methods generate class-specific heatmaps from intermediate convolutional representations.
+
+```cpp
+#include <neuro/interpret/GradCAM.hpp>
+#include <neuro/interpret/LayerCAM.hpp>
+#include <neuro/viz/Heatmap.hpp>
+#include <neuro/viz/Image.hpp>
+
+// Given a trained model, an original image batch,
+// its normalized representation and a target class:
+
+neuro::interpret::GradCAM gradcam(model, "stages.3.1");
+neuro::interpret::LayerCAM layercam(model, "stages.3.1");
+
+auto grad_heatmap = gradcam.generate(normalized, target_class);
+auto layer_heatmap = layercam.generate(normalized, target_class);
+
+auto overlay = neuro::viz::overlayHeatmap(
+    image,
+    layer_heatmap,
+    0.5f,
+    neuro::viz::Colormap::Jet
+);
+
+neuro::viz::showImages(overlay, 1, 1);
+```
+
+CAM generation temporarily switches the model to evaluation mode and enables gradient computation. Existing module training modes, parameter gradients and gradient tracking state are restored after generation.
+
+Heatmaps are returned as detached tensors with shape `(N, 1, H, W)` and are independently normalized for each batch sample.
+
+Available colormaps include:
+
+- Jet
+- Viridis
+- Inferno
+- Grayscale
+
+Heatmaps can be resized, colorized and overlaid on input images independently of the graphical visualization backend.
+
+#### Grad-CAM and Layer-CAM Comparison
+
+The following example compares both explanation methods across all four stages of a trained ResNet18 model.
+
+![Grad-CAM and Layer-CAM comparison](docs/images/cam_comparison.png)
+
+The top row displays Grad-CAM explanations, while the bottom row displays Layer-CAM explanations. Each row contains the original image followed by explanations generated at progressively deeper network stages.
+
+Layer-CAM retains spatially varying gradient information, which can produce more localized explanations in earlier network layers. Deeper layers provide coarser spatial representations due to their reduced feature map resolution.
+
+The visualizations are qualitative explanations rather than quantitative measurements of explanation accuracy. Independently normalized heatmaps should not be interpreted as directly comparable attribution magnitudes.
+
 ## Requirements
 
 Neuro currently targets Linux and supports ArrayFire's CUDA and CPU backends.
@@ -303,6 +444,9 @@ Neuro currently targets Linux and supports ArrayFire's CUDA and CPU backends.
 - ccache — optional compiler caching
 - GoogleTest — automatically downloaded by CMake when unit testing is enabled
 - xdg-open — required only for displaying SVG plots through `Plot::show()`
+- ArrayFire Forge — required for native graphical visualization.
+- librsvg and Cairo — required for native SVG plot rasterization.
+- pkg-config — required to locate SVG rasterization dependencies.
 
 ### Dataset Requirements
 
@@ -354,6 +498,8 @@ By default, only the Neuro library is built.
 | `NEURO_BUILD_EXAMPLES` | `OFF` | Build example applications |
 | `NEURO_BUILD_TESTS` | `OFF` | Build unit tests |
 | `NEURO_ENABLE_CUDNN` | `OFF` | Enable native cuDNN convolution acceleration (CUDA only) |
+| `NEURO_ENABLE_FORGE` | `OFF` | Enable native graphical visualization |
+| `NEURO_ENABLE_SVG_RASTERIZATION` | `OFF` | Enable in-memory SVG rasterization using librsvg and Cairo |
 
 To build Neuro with examples and unit tests enabled:
 
@@ -423,6 +569,41 @@ CPU builds must leave cuDNN disabled.
 
 CMake locates existing CUDA, ArrayFire and cuDNN installations; it does not install these dependencies automatically.
 
+### Optional Native Visualization
+
+Neuro supports native graphical visualization through ArrayFire Forge and optional in-memory SVG rasterization.
+
+On Arch Linux or CachyOS, the SVG rasterization dependencies can be installed using:
+
+```bash
+sudo pacman -S librsvg cairo pkgconf
+```
+
+ArrayFire must be installed with compatible Forge support for native graphical visualization.
+
+Configure Neuro with native visualization enabled:
+
+```bash
+cmake -S . -B build-cudnn \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DNEURO_BACKEND=CUDA \
+    -DNEURO_ENABLE_CUDNN=ON \
+    -DNEURO_ENABLE_FORGE=ON \
+    -DNEURO_ENABLE_SVG_RASTERIZATION=ON \
+    -DNEURO_BUILD_EXAMPLES=ON \
+    -DNEURO_BUILD_TESTS=ON
+
+cmake --build build-cudnn -j
+```
+
+The visualization options are independent of native cuDNN acceleration.
+
+Tensor image and feature map display require Forge support. Native plot display and live training dashboards additionally require SVG rasterization support.
+
+Grad-CAM, Layer-CAM, feature map preparation and heatmap processing remain available without graphical visualization dependencies.
+
+Native graphical display requires a compatible graphical environment.
+
 ### Locating ArrayFire
 
 If CMake cannot locate ArrayFire automatically, specify its installation prefix:
@@ -480,7 +661,7 @@ cmake_minimum_required(VERSION 3.24)
 
 project(my_project LANGUAGES CXX)
 
-find_package(Neuro 0.4 CONFIG REQUIRED)
+find_package(Neuro 0.5 CONFIG REQUIRED)
 
 add_executable(my_app main.cpp)
 
@@ -547,6 +728,9 @@ Neuro includes several example applications demonstrating its tensor, automatic 
 | MNIST CNN | Train a convolutional network on handwritten digits. | MNIST |
 | CIFAR-10 CNN | Train a convolutional network on color images and export training curves. | CIFAR-10 |
 | CIFAR-10 ResNet18 | Train a residual network with validation, checkpointing and profiling support. | CIFAR-10 |
+| Feature Map Visualization | Display intermediate feature maps in an image grid. | None |
+| ResNet18 Grad-CAM | Generate class-specific explanations from multiple network stages. | CIFAR-10 |
+| ResNet18 CAM Comparison | Compare Grad-CAM and Layer-CAM explanations. | CIFAR-10 |
 
 ### Running the Examples
 
@@ -574,6 +758,40 @@ Run the examples from the repository root:
 The linear regression and XOR examples can be executed immediately after building.
 
 Download the relevant dataset before executing the MNIST or CIFAR-10 examples.
+
+### Interpretability Examples
+
+The ResNet18 interpretability examples use a trained model checkpoint and the CIFAR-10 test dataset.
+
+Generate Grad-CAM explanations:
+
+```bash
+./build-cudnn/examples/resnet18_gradcam \
+    results/resnet18/best_model.neuro \
+    data/cifar10/test_batch.bin 42
+```
+
+Compare Grad-CAM and Layer-CAM:
+
+```bash
+./build-cudnn/examples/resnet18_cam_comparison \
+    results/resnet18/best_model.neuro \
+    data/cifar10/test_batch.bin 42
+```
+
+The sample index selects an image from the test dataset.
+
+By default, explanations are generated for the predicted class. The comparison example also accepts an optional target class index:
+
+```bash
+./build-cudnn/examples/resnet18_cam_comparison \
+    results/resnet18/best_model.neuro \
+    data/cifar10/test_batch.bin 42 3
+```
+
+This allows explanations to be generated for alternative classes independently of the model's prediction.
+
+Both examples require native graphical visualization support and a compatible trained ResNet18 checkpoint.
 
 ### MNIST Classification
 
@@ -875,6 +1093,16 @@ Tests cover:
 - Native cuDNN convolution, when enabled
 - SVG serialization, plotting and display error handling
 - Input validation and error handling
+- Hierarchical module discovery and submodule lookup
+- Module forward hooks and tensor gradient hooks
+- Repeated backward passes and gradient accumulation
+- Intermediate activation and gradient capture
+- Model state preservation during explanation generation
+- Image denormalization and feature map preparation
+- Heatmap interpolation, normalization and colormaps
+- Grad-CAM and Layer-CAM mathematical correctness
+- Class-specific and batched explanation generation
+- Optional visualization dependency handling
 
 ### Building and Running Tests
 
@@ -1094,8 +1322,10 @@ The current release has the following limitations:
 - **GPU computation** — GPU operations rely primarily on ArrayFire, with optional native cuDNN convolution acceleration rather than custom CUDA kernels.
 - **cuDNN acceleration** — Native acceleration currently targets FP32 convolution operations. Other operations continue to use ArrayFire.
 - **Training features** — Early stopping retains the model from the stopping epoch. Best-model checkpoints can be saved and explicitly reloaded. General training callbacks are not yet supported.
-- **Visualization** — SVG line plots and Linux display are supported; native tensor image and feature map visualization are not yet implemented.
-- **Interpretability** — Intermediate activation visualization and gradient-based explanation methods are not yet implemented.
+- **Visualization** — Native graphical visualization requires optional ArrayFire Forge support. Native plot rendering additionally requires librsvg and Cairo. Graphical visualization has primarily been tested in a local Linux desktop environment.
+- **Interpretability** — Grad-CAM, Layer-CAM and intermediate feature map visualization are supported. Additional attribution methods, explanation export and quantitative explanation evaluation are not yet implemented.
+- **Hooks** — Module forward hooks and tensor gradient hooks are supported. Concurrent or reentrant hook execution is not currently supported.
+- **Explanation generation** — CAM methods target classification models with spatial intermediate representations. Activation capture retains the most recent invocation of a target module.
 - **Performance** — Local convolution and training profiling benchmarks are available, but no comprehensive performance comparison against established deep learning frameworks has been conducted.
 - **Continuous integration** — Automated runtime testing is currently limited to the CPU backend. CUDA and native cuDNN runtime tests are performed locally.
 - **API stability** — The public API is experimental and may change between minor releases.
@@ -1152,16 +1382,25 @@ Neuro is under active development, with future releases focusing on expanding ne
 
 - [x] SVG plotting and training history integration
 - [x] Hierarchical model summaries
-- [ ] Native tensor image visualization
-- [ ] Optional ArrayFire Forge integration
-- [ ] Feature map visualization
+- [x] Native tensor image visualization
+- [x] Optional ArrayFire Forge integration
+- [x] Native SVG plot rendering
+- [x] Live training dashboards
+- [x] Feature map visualization
+- [x] Hierarchical module discovery
+- [x] Module forward hooks
+- [x] Tensor gradient hooks
+- [x] Intermediate activation and gradient capture
+- [x] Grad-CAM
+- [x] Layer-CAM
+- [x] Heatmap interpolation and colormaps
+- [x] Heatmap overlays
+- [x] Class-specific visual explanations
 - [ ] Convolutional filter visualization
-- [ ] Module hooks
-- [ ] Intermediate activation and gradient capture
 - [ ] Saliency maps
-- [ ] Grad-CAM
-- [ ] Layer-CAM
-- [ ] Heatmap overlays and explanation export
+- [ ] Explanation export
+- [ ] Quantitative explanation evaluation
+- [ ] Interactive neural network exploration
 
 ### Sequence Modeling
 
@@ -1188,37 +1427,55 @@ Neuro is under active development, with future releases focusing on expanding ne
 
 ### Upcoming Releases
 
-#### v0.5.0 — Interpretability & Visualization
-
-The next development milestone focuses on understanding and visualizing neural network behavior.
-
-Planned features include:
-
-- Native image and tensor visualization
-- Optional ArrayFire Forge integration
-- Feature map and convolutional filter visualization
-- Module forward and backward hooks
-- Intermediate activation and gradient capture
-- Grad-CAM and Layer-CAM
-- Saliency maps and class-specific explanations
-- Heatmap overlays and image export
-- Interpretability examples using ResNet18
-
 #### v0.6.0 — Sequence Modeling & Transformers
 
-This milestone will expand Neuro beyond fully connected and convolutional architectures.
+This milestone will expand Neuro beyond fully connected and convolutional architectures and introduce the components required to build and train language models.
 
 Planned features include:
 
-- Tensor operations required for sequence modeling
-- Embedding layers and layer normalization
-- Attention mechanisms and Transformer components
+- Extended tensor operations for sequence modeling
+- Batched matrix multiplication
+- Embedding layers
+- Layer normalization
+- Additional activation functions
+- Gradient clipping
+- Scaled dot-product attention
+- Multi-head attention
+- Causal and padding masks
+- Positional encodings
+- Transformer decoder blocks
 - Tokenization and sequence datasets
 - Autoregressive text generation
 - NeuroGPT, a native C++ language model built and trained using Neuro
 - An interactive demonstration of NeuroGPT
 
-Future milestones may explore generative modeling, additional GPU optimizations and broader developer tooling.
+#### v0.7.0 — Python Integration
+
+This milestone will focus on making Neuro accessible from Python while retaining its native C++ computation backend.
+
+Planned features include:
+
+- Python bindings
+- Python tensor and neural network APIs
+- Python-based model training and evaluation
+- Integration with NumPy
+- Improved interoperability with existing machine learning workflows
+
+#### v0.8.0 — Interactive Neural Network Exploration
+
+This milestone will focus on making neural network behavior accessible through interactive visualization and experimentation.
+
+Planned features include:
+
+- Interactive model inspection
+- Intermediate activation and feature map exploration
+- Interactive class activation mapping
+- Attention visualization
+- Model prediction and explanation comparison
+- Interactive NeuroGPT exploration
+- Web-based demonstrations
+
+Future milestones may explore pretrained model interoperability, vision transformers, generative modeling and additional GPU optimizations.
 
 The roadmap represents planned development priorities and may change as the project evolves.
 

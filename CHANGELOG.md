@@ -7,6 +7,50 @@ and this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-03
+
+Neural network interpretability, native visualization and automatic differentiation improvements.
+
+### Added
+
+- Optional ArrayFire Forge integration for native graphical visualization.
+- In-memory SVG rasterization using librsvg and Cairo.
+- Native plot display without requiring an external SVG viewer.
+- Live plot visualization and real-time training dashboards.
+- Trainer integration for live visualization of training and validation metrics.
+- Native image and batched image grid visualization.
+- Image denormalization utilities supporting CHW and NCHW layouts.
+- Intermediate feature map preparation and visualization with independent channel normalization.
+- Hierarchical module discovery through named module and child traversal.
+- Submodule lookup using hierarchical module paths.
+- Module forward hooks and tensor gradient hooks with removable hook handles.
+- Intermediate activation and gradient capture through `ActivationCapture`.
+- Grad-CAM and Layer-CAM for class-specific visual explanations.
+- Shared CAM utilities for activation capture, gradient computation and heatmap normalization.
+- Automatic preservation of model training modes, parameter gradients and gradient tracking state during explanation generation.
+- Heatmap resizing using bilinear interpolation.
+- Jet, Viridis, Inferno and Grayscale colormaps.
+- Configurable heatmap overlays on input images.
+- ResNet18 Grad-CAM visualization example.
+- Side-by-side Grad-CAM and Layer-CAM comparison across ResNet18 stages.
+- Configurable explanation target classes.
+- Optional visualization dependencies through the `NEURO_ENABLE_FORGE` and `NEURO_ENABLE_SVG_RASTERIZATION` CMake options.
+- Unit tests for module discovery, hooks, activation capture, gradient handling, image visualization utilities, feature maps, heatmaps and CAM algorithms.
+
+### Changed
+
+- Refactored the module forward interface using the non-virtual interface pattern to ensure consistent forward hook execution.
+- Updated custom modules to implement `forwardImpl()` instead of overriding `forward()`.
+- Extended the automatic differentiation engine to support gradient hooks and consistent repeated backward passes.
+- Extended the installed CMake package to resolve optional visualization dependencies.
+- Expanded documentation and examples to cover native visualization and neural network interpretability.
+
+### Fixed
+
+- Fixed incorrect accumulation of intermediate tensor gradients across repeated backward passes.
+- Fixed inconsistent forward hook execution when invoking modules directly through `forward()`.
+- Ensured gradient hooks receive gradients from the current backward pass rather than previously accumulated leaf gradients.
+
 ## [0.4.0] - 2026-12-01
 
 Model architecture, persistence and GPU performance improvements.
