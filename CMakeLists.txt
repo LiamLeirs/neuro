@@ -137,6 +137,8 @@ add_library(neuro
     src/viz/TrainingDashboard.cpp
     src/interpret/ActivationCapture.cpp
     src/viz/FeatureMaps.cpp
+    src/interpret/GradCAM.cpp
+    src/detail/ModelStateGuard.cpp
 )
 
 find_package(Threads REQUIRED)
