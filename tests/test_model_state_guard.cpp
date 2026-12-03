@@ -19,12 +19,13 @@ class GuardTestLayer : public Module {
 public:
     GuardTestLayer() : weight_(registerParameter("weight", Tensor({2.0f}, true))) {}
 
-    Tensor forward(const Tensor& input) const override {
-        return input * weight_;
-    }
-
     Tensor weight() const {
         return weight_;
+    }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        return input * weight_;
     }
 
 private:
@@ -38,7 +39,8 @@ public:
         second_ = registerModule<GuardTestLayer>("second");
     }
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return (*second_)((*first_)(input));
     }
 

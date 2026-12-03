@@ -25,7 +25,8 @@ class CAMFeatureLayer : public Module {
 public:
     CAMFeatureLayer() : weight_(registerParameter("weight", Tensor({2.0f}, true))) {}
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return input * weight_;
     }
 
@@ -43,7 +44,8 @@ public:
         features_ = registerModule<CAMFeatureLayer>("features");
     }
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         auto features = (*features_)(input);
 
         // (N, 1, 2, 2) -> (N, 4)
@@ -64,7 +66,8 @@ public:
         registerModule<CAMFeatureLayer>("unused");
     }
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return input;
     }
 };

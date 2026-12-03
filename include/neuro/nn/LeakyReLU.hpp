@@ -13,13 +13,14 @@ public:
             throw std::invalid_argument("Negative slope must be finite");
     };
 
-    Tensor forward(const Tensor& input) const override {
-        return input.leakyRelu(negativeSlope_);
-    };
-
     std::string typeName() const override {
         return "LeakyReLU";
     }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        return input.leakyRelu(negativeSlope_);
+    };
 
 private:
     float negativeSlope_;

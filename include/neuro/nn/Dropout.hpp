@@ -16,12 +16,13 @@ public:
         }
     };
 
-    Tensor forward(const Tensor& input) const override {
-        return isTraining() ? input.dropout(p_) : input;
-    }
-
     std::string typeName() const override {
         return "Dropout";
+    }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        return isTraining() ? input.dropout(p_) : input;
     }
 
 private:

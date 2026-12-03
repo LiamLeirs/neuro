@@ -32,7 +32,7 @@ Tensor Linear::bias() {
     return bias_;
 };
 
-Tensor Linear::forward(const Tensor& input) const {
+Tensor Linear::forwardImpl(const Tensor& input) const {
     if (input.data().dims(2) != 1 || input.data().dims(3) != 1) {
         throw std::invalid_argument("Input isn't two dimensional");
     } else if (input.data().dims(1) != in_features_) {

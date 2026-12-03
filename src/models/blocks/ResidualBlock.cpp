@@ -26,7 +26,7 @@ ResidualBlock::ResidualBlock(int in_channels, int out_channels, int stride) {
 
 ResidualBlock::ResidualBlock(int num_channels) : ResidualBlock(num_channels, num_channels, 1) {}
 
-Tensor ResidualBlock::forward(const Tensor& input) const {
+Tensor ResidualBlock::forwardImpl(const Tensor& input) const {
     Tensor x = (*conv1_)(input);
     x = (*bn1_)(x);
     x = x.relu();

@@ -7,12 +7,13 @@ namespace neuro::nn {
 
 class Flatten : public Module {
 public:
-    Tensor forward(const Tensor& input) const override {
-        return input.flatten();
-    }
-
     std::string typeName() const override {
         return "Flatten";
+    }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        return input.flatten();
     }
 };
 

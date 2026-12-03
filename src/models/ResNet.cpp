@@ -44,7 +44,7 @@ ResNet::ResNet(const std::array<int, 4>& blocks, int num_classes, ResNetStem ste
                                                  nn::Linear(512, num_classes));
 }
 
-Tensor ResNet::forward(const Tensor& input) const {
+Tensor ResNet::forwardImpl(const Tensor& input) const {
     Tensor x = (*stem_)(input);
     x = (*stages_)(x);
     x = (*classifier_)(x);

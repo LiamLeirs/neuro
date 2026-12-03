@@ -11,12 +11,14 @@ public:
         if (dim < 0 || dim > 3)
             throw std::invalid_argument("Dim out of range");
     }
-    Tensor forward(const Tensor& input) const override {
-        return input.logSoftmax(dim_);
-    }
 
     std::string typeName() const override {
         return "LogSoftmax";
+    }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        return input.logSoftmax(dim_);
     }
 
 private:

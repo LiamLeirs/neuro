@@ -35,15 +35,15 @@ void expectArrayNear(const af::array& actual, const af::array& expected, float t
 
 // Simple modules for verifying execution order.
 class AddOne : public nn::Module {
-public:
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return input + 1.0;
     }
 };
 
 class MultiplyTwo : public nn::Module {
-public:
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return input * 2.0;
     }
 };

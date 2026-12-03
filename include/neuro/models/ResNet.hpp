@@ -11,13 +11,13 @@ enum class ResNetStem { Standard, CIFAR };
 
 class ResNet : public nn::Module {
 public:
-    Tensor forward(const Tensor& input) const override;
-
     std::string typeName() const override {
         return "ResNet";
     }
 
 protected:
+    Tensor forwardImpl(const Tensor& input) const override;
+
     ResNet(const std::array<int, 4>& blocks, int num_classes,
            ResNetStem stem = ResNetStem::Standard);
 

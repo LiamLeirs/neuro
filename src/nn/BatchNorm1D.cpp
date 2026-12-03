@@ -12,7 +12,7 @@ namespace neuro::nn {
 BatchNorm1D::BatchNorm1D(int num_features, double eps, double momentum)
     : BatchNormBase(num_features, eps, momentum) {}
 
-Tensor BatchNorm1D::forward(const Tensor& input) const {
+Tensor BatchNorm1D::forwardImpl(const Tensor& input) const {
     if (input.data().elements() == 0) {
         throw std::invalid_argument("Tensor is empty");
     }

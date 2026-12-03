@@ -12,7 +12,6 @@ namespace neuro::nn {
 class Sequential : public Module {
 public:
     void add(std::unique_ptr<Module> module);
-    Tensor forward(const Tensor& input) const override;
 
     template <typename... Modules>
         requires((std::derived_from<std::decay_t<Modules>, Module> &&
@@ -26,6 +25,9 @@ public:
     std::string typeName() const override {
         return "Sequential";
     }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override;
 };
 
 } // namespace neuro::nn

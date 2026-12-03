@@ -2,6 +2,7 @@
 #include "neuro/Tensor.hpp"
 #include "neuro/nn/Module.hpp"
 
+#include <netdb.h>
 #include <stdexcept>
 namespace neuro::nn {
 
@@ -12,12 +13,13 @@ public:
             throw std::invalid_argument("Dim out of range");
     }
 
-    Tensor forward(const Tensor& input) const override {
-        return input.softmax(dim_);
-    }
-
     std::string typeName() const override {
         return "Softmax";
+    }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        return input.softmax(dim_);
     }
 
 private:

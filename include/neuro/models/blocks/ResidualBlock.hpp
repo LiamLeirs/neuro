@@ -8,12 +8,12 @@ public:
     ResidualBlock(int in_channels, int out_channels, int stride = 1);
 
     explicit ResidualBlock(int num_channels);
-
-    Tensor forward(const Tensor& input) const override;
-
     std::string typeName() const override {
         return "ResidualBlock";
     }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override;
 
 private:
     Module* conv1_ = nullptr;

@@ -27,12 +27,13 @@ public:
     // Default stride equals window size.
     explicit MaxPool2D(int window_size) : MaxPool2D(window_size, window_size, 0) {}
 
-    Tensor forward(const Tensor& input) const override {
-        return input.maxpool2d(window_size_, stride_, padding_);
-    }
-
     std::string typeName() const override {
         return "MaxPool2D";
+    }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        return input.maxpool2d(window_size_, stride_, padding_);
     }
 
 private:

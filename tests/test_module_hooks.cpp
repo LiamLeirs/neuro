@@ -1,6 +1,7 @@
 #include "TestUtils.hpp"
 #include "neuro/Tensor.hpp"
 #include "neuro/nn/Module.hpp"
+#include "neuro/nn/Sequential.hpp"
 
 #include <gtest/gtest.h>
 #include <memory>
@@ -18,13 +19,14 @@ namespace {
 
 class TestModule : public Module {
 public:
-    Tensor forward(const Tensor& input) const override {
-        ++forward_calls_;
-        return input * 2.0f;
-    }
-
     std::size_t forwardCalls() const noexcept {
         return forward_calls_;
+    }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        ++forward_calls_;
+        return input * 2.0f;
     }
 
 private:
@@ -37,12 +39,13 @@ public:
         child_ = registerModule<TestModule>("child");
     }
 
-    Tensor forward(const Tensor& input) const override {
-        return (*child_)(input) + input;
-    }
-
     TestModule& child() noexcept {
         return *child_;
+    }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        return child_->forward(input) + input;
     }
 
 private:
@@ -130,7 +133,7 @@ TEST(ModuleHooksTest, HooksExecuteOnEveryForward) {
     EXPECT_EQ(module.forwardCalls(), 3u);
 }
 
-TEST(ModuleHooksTest, DirectForwardBypassesHooks) {
+TEST(ModuleHooksTest, BothForwardPathsTriggerHooks) {
     TestModule module;
     Tensor input({1.0f});
 
@@ -141,12 +144,12 @@ TEST(ModuleHooksTest, DirectForwardBypassesHooks) {
 
     module.forward(input);
 
-    EXPECT_EQ(calls, 0);
+    EXPECT_EQ(calls, 1);
     EXPECT_EQ(module.forwardCalls(), 1u);
 
     module(input);
 
-    EXPECT_EQ(calls, 1);
+    EXPECT_EQ(calls, 2);
     EXPECT_EQ(module.forwardCalls(), 2u);
 }
 
@@ -350,6 +353,27 @@ TEST(ModuleHooksTest, HandleSurvivesModuleMoveAssignment) {
 }
 
 // ==================== Nested Modules ====================
+
+TEST(ModuleHooksTest, NestedDirectForwardTriggersHooks) {
+    NestedModule model;
+    Tensor input({1.0f, 2.0f, 3.0f});
+    Tensor expected({3.0f, 6.0f, 9.0f});
+
+    std::vector<int> order;
+
+    auto child_handle = model.child().registerForwardHook(
+        [&](const Module&, const Tensor&, const Tensor&) { order.push_back(1); });
+
+    auto parent_handle = model.registerForwardHook(
+        [&](const Module&, const Tensor&, const Tensor&) { order.push_back(2); });
+
+    const auto output = model.forward(input);
+
+    EXPECT_EQ(order, (std::vector<int>{1, 2}));
+    EXPECT_EQ(model.child().forwardCalls(), 1u);
+
+    expectArrayNear(output.data(), expected.data());
+}
 
 TEST(ModuleHooksTest, NestedModuleHooks) {
     NestedModule model;

@@ -19,12 +19,13 @@ namespace {
 
 class LeafModule : public Module {
 public:
-    Tensor forward(const Tensor& input) const override {
-        return input * 2.0f;
-    }
-
     std::string typeName() const override {
         return "LeafModule";
+    }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        return input * 2.0f;
     }
 };
 
@@ -35,7 +36,8 @@ public:
         second_ = registerModule<LeafModule>("second");
     }
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return (*second_)((*first_)(input));
     }
 
@@ -52,7 +54,8 @@ public:
         classifier_ = registerModule<LeafModule>("classifier");
     }
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return (*classifier_)((*block2_)((*block1_)(input)));
     }
 

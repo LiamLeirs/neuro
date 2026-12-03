@@ -17,7 +17,9 @@ public:
         registerBuffer("buffer", Tensor(af::constant(0, 5, f32)));
         registerModule<ResidualBlock>("block", 2);
     }
-    Tensor forward(const Tensor&) const override {
+
+protected:
+    Tensor forwardImpl(const Tensor&) const override {
         throw std::logic_error("Inspection must not execute forward");
     }
 };

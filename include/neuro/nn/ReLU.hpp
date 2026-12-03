@@ -5,13 +5,14 @@ namespace neuro::nn {
 
 class ReLU : public Module {
 public:
-    Tensor forward(const Tensor& input) const override {
-        return input.relu();
-    };
-
     std::string typeName() const override {
         return "ReLU";
     }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        return input.relu();
+    };
 };
 
 } // namespace neuro::nn

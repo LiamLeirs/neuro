@@ -9,9 +9,6 @@ class Conv2D : public Module {
 public:
     Conv2D(int in_channels, int out_channels, int kernel_size, int stride = 1, int padding = 0,
            int dilation = 1, bool bias = true);
-
-    Tensor forward(const Tensor& input) const override;
-
     // Access to trainable parameters
     Tensor weights();
     Tensor bias();
@@ -19,6 +16,9 @@ public:
     std::string typeName() const override {
         return "Conv2D";
     }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override;
 
 private:
     int in_channels_;

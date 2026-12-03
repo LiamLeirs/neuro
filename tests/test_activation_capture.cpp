@@ -19,7 +19,8 @@ class ScaleModule : public Module {
 public:
     explicit ScaleModule(double scale = 2.0) : scale_(scale) {}
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return input * scale_;
     }
 
@@ -99,14 +100,14 @@ TEST(ActivationCaptureTest, CapturesNonGradientOutput) {
     EXPECT_FLOAT_EQ(capture.activations().data().scalar<float>(), 6.0f);
 }
 
-TEST(ActivationCaptureTest, DirectForwardBypassesCapture) {
+TEST(ActivationCaptureTest, DirectForwardTriggersCapture) {
     ScaleModule module;
     ActivationCapture capture(module);
 
     Tensor x({2.0f}, true);
     auto output = module.forward(x);
 
-    EXPECT_FALSE(capture.hasActivations());
+    EXPECT_TRUE(capture.hasActivations());
     EXPECT_FALSE(capture.hasGradients());
 }
 

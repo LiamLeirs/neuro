@@ -10,8 +10,8 @@ using namespace neuro::nn;
 namespace {
 
 class IdentityModule : public Module {
-public:
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return input;
     }
 };

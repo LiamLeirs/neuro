@@ -25,7 +25,8 @@ public:
     using Module::registerModule;
     using Module::registerParameter;
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return input;
     }
 };
@@ -34,7 +35,8 @@ class ScaleModule : public Module {
 public:
     explicit ScaleModule(double scale) : scale_(scale) {}
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return input * scale_;
     }
 
@@ -50,7 +52,8 @@ public:
         destroyed_ = true;
     }
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return input;
     }
 
@@ -65,7 +68,8 @@ public:
     explicit ParameterModule(float value)
         : weight_(registerParameter("weight", Tensor({value}, true))) {}
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return input * weight_;
     }
 
@@ -79,7 +83,8 @@ public:
         scale_ = registerModule<ParameterModule>("scale", 2.0f);
     }
 
-    Tensor forward(const Tensor& input) const override {
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
         return (*scale_)(input) + input;
     }
 

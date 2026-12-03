@@ -28,12 +28,13 @@ public:
     // Default stride equals window size.
     explicit AvgPool2D(int window_size) : AvgPool2D(window_size, window_size, 0, true) {}
 
-    Tensor forward(const Tensor& input) const override {
-        return input.avgpool2d(window_size_, stride_, padding_, count_include_pad_);
-    }
-
     std::string typeName() const override {
         return "AvgPool2D";
+    }
+
+protected:
+    Tensor forwardImpl(const Tensor& input) const override {
+        return input.avgpool2d(window_size_, stride_, padding_, count_include_pad_);
     }
 
 private:

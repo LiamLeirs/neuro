@@ -22,11 +22,8 @@ using HookRegistry = std::map<std::size_t, HookCallback>;
 
 class Module {
 public:
-    virtual Tensor forward(const Tensor& input) const = 0;
-
-    Tensor operator()(const Tensor& input) const {
-
-        Tensor output = forward(input);
+    Tensor forward(const Tensor& input) const {
+        Tensor output = forwardImpl(input);
 
         if (forward_hooks_) {
             for (const auto& [id, callback] : *forward_hooks_) {
@@ -35,6 +32,10 @@ public:
         }
 
         return output;
+    }
+
+    Tensor operator()(const Tensor& input) const {
+        return forward(input);
     };
 
     std::vector<Tensor> parameters() const;
@@ -107,7 +108,7 @@ public:
     };
 
     /// Registers a callback executed after each forward pass
-    /// through operator().
+    /// through operator() and forward.
     /// Hooks execute in registration order.
     /// Destroying the returned handle does not remove the hook.
     /// Modifying the hook registry during hook execution
@@ -124,6 +125,8 @@ public:
     Module& operator=(Module&&) noexcept = default;
 
 protected:
+    virtual Tensor forwardImpl(const Tensor& input) const = 0;
+
     Module* registerModule(std::string name, std::unique_ptr<Module> module);
 
     Tensor registerParameter(std::string name, Tensor parameter);

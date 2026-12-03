@@ -43,7 +43,7 @@ Conv2D::Conv2D(int in_channels, int out_channels, int kernel_size, int stride, i
     }
 };
 
-Tensor Conv2D::forward(const Tensor& input) const {
+Tensor Conv2D::forwardImpl(const Tensor& input) const {
     Tensor result = input.conv2d(weights_, stride_, padding_, dilation_);
     if (bias_) {
         result = result + *bias_;
