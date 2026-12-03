@@ -71,6 +71,7 @@ add_executable(neuro_tests
 test_gradcam.cpp
 test_set_grad.cpp
 test_heatmap.cpp
+test_layercam.cpp
 )
 
 if(NEURO_ENABLE_CUDNN)
