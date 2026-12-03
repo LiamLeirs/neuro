@@ -1455,4 +1455,20 @@ HookHandle Tensor::registerHook(GradientHook callback) {
     return HookHandle(impl_->gradient_hooks_, hook_id);
 }
 
+void Tensor::setGrad(const af::array& gradient) {
+    if (!requires_grad()) {
+        throw std::invalid_argument("Tensor does not require gradients");
+    }
+
+    if (gradient.dims() != impl_->data_.dims()) {
+        throw std::invalid_argument("Gradient shape mismatch");
+    }
+
+    if (gradient.type() != impl_->data_.type()) {
+        throw std::invalid_argument("Gradient dtype mismatch");
+    }
+
+    impl_->grad_ = gradient;
+}
+
 } // namespace neuro

@@ -87,6 +87,8 @@ public:
     void backward();
     void zeroGrad();
 
+    void setGrad(const af::array& gradient);
+
     HookHandle registerHook(GradientHook callback);
 
 private:
